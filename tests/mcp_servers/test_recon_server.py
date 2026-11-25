@@ -165,3 +165,33 @@ async def test_call_tool_nmap_no_engagement_id_is_unenforced(mock_post, scope_en
     mock_post.return_value = _make_response(stdout="22/tcp open ssh")
     results = await call_tool("nmap_scan", {"target": "8.8.8.8"})
     assert "22/tcp" in results[0].text
+
+
+# ---- nmap flags -------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flags", [
+    "-sV 198.51.100.7", "198.51.100.7", "-iL hosts.txt", "-iR 10", "-oN out.txt",
+    "--script ./x.nse", "--script=vuln", "--datadir /tmp", "--excludefile x",
+    "-p", "-p 80 198.51.100.7", "--top-ports", "--top-ports x", "-p=80", "-sV;id", "--",
+    "-sL", "--resume x", "--proxies http://x",
+])
+@patch("mcp_servers.common.requests.post")
+async def test_call_tool_nmap_rejects_flags(mock_post, flags):
+    results = await call_tool("nmap_scan", {"target": "192.0.2.1", "flags": flags})
+    assert "[error:invalid_flags]" in results[0].text
+    mock_post.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flags", [
+    "", "-sV -T4 --open", "-sV -T4 --open -p-", "-sV -sC -p- --open -T4",
+    "-sV --open -p 443,80,22,8080,8443", "-sV -T4 --top-ports 20", "-p T:80,U:53",
+])
+@patch("mcp_servers.common.requests.post")
+async def test_call_tool_nmap_accepts_flags(mock_post, flags, monkeypatch):
+    monkeypatch.setattr(common, "_RATE_LIMIT_WINDOW_S", 0)
+    mock_post.return_value = _make_response(stdout="80/tcp open http")
+    await call_tool("nmap_scan", {"target": "192.0.2.1", "flags": flags})
+    assert mock_post.call_args.kwargs["json"]["args"] == ["nmap", *flags.split(), "192.0.2.1"]

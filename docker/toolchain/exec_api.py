@@ -18,12 +18,12 @@ Security:
   single trusted host.
   All invocations are logged as JSON lines to EXEC_LOG_FILE (default
   /var/log/exec_api.jsonl) — mountable as a shared volume for audit purposes.
-  args[0] (the binary) is checked against ALLOWED_BINARIES below — only the
-  tools this image actually installs (see docker/toolchain/Dockerfile) may
-  be invoked. The MCP servers that call this API always choose args[0]
-  themselves (mcp_servers/common.py); an agent/user only ever influences the
-  trailing arguments, never which program runs. The allowlist makes that
-  assumption a hard server-side boundary instead of an implicit one.
+  args[0] must be the bare name of a binary in ALLOWED_BINARIES below, never
+  a path, so a file placed elsewhere under an allowed name can't run.
+  The allowlist limits mistakes; it is not a sandbox. Several allowed tools
+  (git, nmap, msfconsole, ...) can run code through their own arguments, so
+  anyone holding the token can execute code here. The container is the
+  boundary, and MCP servers must validate the arguments they pass.
 """
 import json
 import logging
@@ -141,7 +141,11 @@ class ExecHandler(BaseHTTPRequestHandler):
         timeout = int(body.get("timeout", 120))
         stdin_data = body.get("stdin")
 
-        binary = Path(args[0]).name if args else ""
+        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+            self._send_json(400, {"error": "invalid_args", "detail": "args must be a list of strings"})
+            return
+
+        binary = args[0] if args else ""
         if binary not in ALLOWED_BINARIES:
             _log({"ts": time.time(), "cmd": [binary], "exit": -1,
                   "error": "binary_not_allowed"})

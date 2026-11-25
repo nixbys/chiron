@@ -7,6 +7,7 @@ The caller is responsible for obtaining written authorization before targeting a
 """
 
 import asyncio
+import re
 import sys
 from pathlib import Path
 
@@ -25,6 +26,35 @@ from mcp_servers.common import (
 
 server = Server("recon")
 
+# Only options that can't add a target, read or write a file, or load a script.
+# nmap treats any other word as a target, which would skip the scope check.
+_NMAP_OPTIONS = frozenset({
+    "-sV", "-sC", "-sS", "-sT", "-sU", "-sn", "-Pn", "-n", "-F", "-O", "-A", "-v",
+    "-T0", "-T1", "-T2", "-T3", "-T4", "-T5",
+    "--open", "--reason", "--version-light", "--version-all",
+})
+_NMAP_VALUE_OPTIONS = {
+    "-p": re.compile(r"[TUS:0-9,\-]+"),
+    "--top-ports": re.compile(r"[0-9]+"),
+}
+_NMAP_PORTS_RE = re.compile(r"-p[TUS:0-9,\-]+")
+
+
+def _parse_nmap_flags(flags: str) -> tuple[list[str], str | None]:
+    """Split flags into arguments; the second item is an mcp_error string or None."""
+    words = flags.split()
+    i = 0
+    while i < len(words):
+        word = words[i]
+        if word in _NMAP_VALUE_OPTIONS:
+            i += 1
+            if i == len(words) or not _NMAP_VALUE_OPTIONS[word].fullmatch(words[i]):
+                return [], mcp_error("invalid_flags", f"{word} needs a valid value")
+        elif word not in _NMAP_OPTIONS and not _NMAP_PORTS_RE.fullmatch(word):
+            return [], mcp_error("invalid_flags", f"{word!r} is not an allowed nmap flag")
+        i += 1
+    return words, None
+
 TOOLS = [
     Tool(
         name="nmap_scan",
@@ -41,7 +71,10 @@ TOOLS = [
                 },
                 "flags": {
                     "type": "string",
-                    "description": "nmap flags (default: -sV -T4 --open)",
+                    "description": (
+                        "nmap flags (default: -sV -T4 --open). Allowed: "
+                        + " ".join(sorted(_NMAP_OPTIONS)) + " -p PORTS --top-ports N"
+                    ),
                     "default": "-sV -T4 --open",
                 },
                 "timeout": {
@@ -108,7 +141,9 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             return [TextContent(type="text", text=err)]
         if err := check_scope_from_args(arguments, target, "nmap_scan"):
             return [TextContent(type="text", text=err)]
-        flags = arguments.get("flags", "-sV -T4 --open").split()
+        flags, err = _parse_nmap_flags(arguments.get("flags", "-sV -T4 --open"))
+        if err:
+            return [TextContent(type="text", text=err)]
         timeout = int(arguments.get("timeout", 300))
         result = exec_in_toolchain(["nmap"] + flags + [target], timeout=timeout, engagement_id=arguments.get("engagement_id"))
 

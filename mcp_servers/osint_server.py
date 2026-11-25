@@ -22,6 +22,7 @@ from mcp_servers.common import (
     check_scope_from_args,
     exec_in_toolchain,
     mcp_error,
+    reject_option,
     validate_domain,
 )
 
@@ -179,6 +180,8 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
     elif name == "username_search":
         username = arguments["username"]
+        if err := reject_option(username):
+            return [TextContent(type="text", text=err)]
         timeout = int(arguments.get("timeout", 60))
         result = exec_in_toolchain(["sherlock", username, "--print-found"], timeout=timeout)
 
@@ -197,6 +200,8 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
     elif name == "whois_lookup":
         target = arguments["target"]
+        if err := reject_option(target):
+            return [TextContent(type="text", text=err)]
         if err := check_scope_from_args(arguments, target, "whois_lookup"):
             return [TextContent(type="text", text=err)]
         result = exec_in_toolchain(["whois", target], timeout=30, engagement_id=arguments.get("engagement_id"))

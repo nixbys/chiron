@@ -682,6 +682,13 @@ def validate_ip(value: str) -> str | None:
     return mcp_error("invalid_target", f"{value!r} is not a valid IP, CIDR range, or hostname")
 
 
+def reject_option(value: str) -> str | None:
+    """Return an mcp_error if a positional value would be read as an option."""
+    if value.startswith("-"):
+        return mcp_error("invalid_argument", "Value must not start with '-'")
+    return None
+
+
 def validate_url(url: str) -> str | None:
     """Return None if url is a valid http/https URL, or an mcp_error string."""
     try:
