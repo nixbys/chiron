@@ -145,3 +145,15 @@ async def test_secrets_scan_out_of_scope_host_blocks(scope_env):
         "repo_url": "https://evil-clone-target.example/org/repo.git", "engagement_id": "eng-1",
     })
     assert "[error:out_of_scope]" in results[0].text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("tool", "arguments"), [
+    ("whois_lookup", {"target": "-hwhois.example.com"}),
+    ("username_search", {"username": "--output=x"}),
+])
+async def test_option_like_value_is_rejected(tool, arguments):
+    with patch("mcp_servers.osint_server.exec_in_toolchain") as run:
+        results = await call_tool(tool, arguments)
+    assert "[error:invalid_argument]" in results[0].text
+    run.assert_not_called()

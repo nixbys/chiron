@@ -4,6 +4,8 @@ behavior fixed this pass: constant-time token comparison, and refusing to
 start unauthenticated by default (see plan phase 1)."""
 
 import importlib
+import io
+import json
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -107,3 +109,33 @@ def test_validate_passes_when_unset_but_insecure_allowed(exec_api, monkeypatch):
     monkeypatch.setattr(exec_api, "_TOKEN", "")
     monkeypatch.setattr(exec_api, "_ALLOW_INSECURE", True)
     exec_api._validate_token_or_exit()  # must not raise
+
+
+# ---- args validation ----------------------------------------------------
+
+
+def _post_exec(exec_api, monkeypatch, args):
+    body = json.dumps({"args": args}).encode()
+    monkeypatch.setattr(exec_api, "_TOKEN", "t")
+    h = _handler_with_headers(exec_api, {"Authorization": "Bearer t", "Content-Length": str(len(body))})
+    h.path = "/exec"
+    h.rfile = io.BytesIO(body)
+    sent = []
+    h._send_json = lambda status, data: sent.append((status, data))
+    with patch.object(exec_api.subprocess, "run") as run:
+        run.return_value = MagicMock(returncode=0, stdout="ok", stderr="")
+        h.do_POST()
+    return sent[0], run
+
+
+@pytest.mark.parametrize("args", [["/tmp/x/git"], ["./git"], ["../git"], ["sh"], [], "git", ["git", 1], {"0": "git"}])
+def test_exec_refuses(exec_api, monkeypatch, args):
+    (status, _), run = _post_exec(exec_api, monkeypatch, args)
+    assert status == 400
+    run.assert_not_called()
+
+
+def test_exec_runs_bare_allowed_name(exec_api, monkeypatch):
+    (status, data), run = _post_exec(exec_api, monkeypatch, ["git", "--version"])
+    assert (status, data["stdout"]) == (200, "ok")
+    assert run.call_args.args[0] == ["git", "--version"]
