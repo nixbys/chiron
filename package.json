@@ -5,6 +5,6 @@
     "url": "https://github.com/odysseus-dev/odysseus.git"
   },
   "devDependencies": {
-    "@antithesishq/bombadil": "^0.8.0"
+    "@antithesishq/bombadil": "^0.8.1"
   }
 }
