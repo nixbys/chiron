@@ -10,6 +10,10 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ## [Unreleased]
 
+---
+
+## [0.7.0] — 2026-12-06
+
 ### Added
 - **Security/encryption hardening pass** (all 7 phases — see
   [ADR 009](docs/adr/009-encryption-at-rest.md) for the encryption-at-rest policy this
@@ -96,177 +100,6 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
     Go binaries this project doesn't control, are both explicitly excluded with a documented
     reason and a re-check plan in `docker/toolchain/.trivyignore`, not silently ignored).
 
-### Fixed
-- (See the hardening pass above — several of those are fixes for real, live gaps, not just
-  new capability: the exec API's timing-unsafe comparison and fail-open default, unhashed
-  session tokens, and the genuinely-plaintext `Note.content`.)
-
-- **Bulk export of everything a security investigation touches** — one downloadable `.zip`
-  covering findings, the audit trail (now including full raw tool output, not just a capped
-  error message), engagement metadata + timeline, assets/services, watchlist entries,
-  detection rules, and the existing one-call PDF report. Two modes, both new `Export`
-  buttons in the Security Hub's Engagements tab (and `GET /api/security/export/engagement/
-  {id}` / `GET /api/security/export/all` directly): one engagement at a time, or everything
-  across every engagement and all time. Reuses each MCP server's own existing structured
-  read helpers (`engagement_server._get_engagement`/`_get_timeline`, `audit_server.
-  _list_invocations`, `watchlist_server._list_watchlist`, `sigma_server`/`yara_server`'s rule
-  readers) rather than re-deriving any of it, plus two new ones added for this feature:
-  `findings_server._export_findings` (full OpenSearch documents, not the aggregated summary
-  `finding_stats` already exposed) and `asset_server._export_data` (its own separate local
-  SQLite assets/services/findings tables — a second findings store distinct from
-  `findings_server`'s OpenSearch index, both included and clearly labeled).
-- **Full raw tool output is now actually captured**, not just a 500-char-capped error
-  message. `mcp_servers/common.py`'s `exec_in_toolchain()` — the one chokepoint every
-  toolchain-backed tool call passes through — now writes the complete, unredacted
-  stdout+stderr of every call (success or failure) to its own file under
-  `data/audit_logs/`, linked from the audit row via a new `raw_log_path` column. This is
-  what the export feature above actually reads back for "raw logs"; before this, a
-  successful call's real output was never persisted anywhere once returned to the caller.
-
-### Fixed
-- **A real, latent race in the audit DB's one-time schema migration**, exposed (not caused)
-  by adding the `raw_log_path` column above: `mcp_servers/common.py`'s `_get_audit_db()` and
-  `mcp_servers/audit_server.py`'s `_get_db()` (two independent copies of the same
-  CREATE-TABLE-IF-NOT-EXISTS-then-ALTER-TABLE pattern, per this fork's MCP servers never
-  importing each other) each guarded their one-time setup with a plain module-level bool and
-  no lock — several threads hitting either function concurrently on a brand-new `audit.db`
-  could all see "not yet initialized" and each run the migration block itself.
-  `CREATE TABLE IF NOT EXISTS` tolerates that race; `ALTER TABLE ADD COLUMN` does not
-  (`duplicate column name`) once a second migration joined the first. A single first
-  `ALTER TABLE` (added for `engagement_id` earlier this fork's life) apparently never won
-  that race in practice; a second one reliably did, surfacing as a genuine, reproducible
-  failure in `test_concurrent_first_access_does_not_deadlock`. A first fix (a
-  `threading.Lock()` around just the check-and-set) turned out to be incomplete — every
-  thread still opened its own connection to the file *before* even reaching the lock, so
-  several already-open (idle) connections could still coexist with the one thread running
-  `ALTER TABLE`, and SQLite's schema-lock requirements for DDL turned *that* into a second,
-  equally real "database is locked" failure, confirmed reproducing in ~35% of runs even with
-  the lock in place. The actual fix also moves connection creation itself inside the lock for
-  the first caller, so no other connection exists at all until the schema is fully settled;
-  confirmed with 40 back-to-back runs of the regression test after the fix, 0 failures (vs.
-  ~35% before).
-
-- **`scripts/demo_full_stack.py`** — a single guided-tour script exercising all 22 fork
-  security MCP servers (and, through them, every sidecar: the Kali toolchain, SpiderFoot,
-  OpenSearch, BentoPDF, CyberChef) under one Engagement, speaking the real MCP stdio protocol
-  directly to each server rather than depending on the chat/LLM tool-calling layer. Run it
-  inside the app container with `python3 scripts/demo_full_stack.py`.
-
-### Fixed
-- **Five real bugs found while building and live-testing the new demo script above** —
-  each confirmed against the running stack, not just reasoned about:
-  - `mcp_servers/common.py`'s `_target_matches()` (Phase A/I scope enforcement) never
-    extracted a bare hostname from a URL-shaped target before comparing, so a scope entry
-    declared as e.g. `"odysseus-cyberchef"` could never match a `web_vuln_server` tool's
-    full-URL target (`"http://odysseus-cyberchef:8000"`) — every such call was wrongly
-    blocked as out-of-scope. Fixed by also trying `urlparse(value).hostname` when the target
-    looks like a URL.
-  - `findings_server.py`'s `finding_index` defaulted a missing `ip` argument to `""`, which
-    OpenSearch's `ip`-typed field mapping rejects outright (`mapper_parsing_exception`) —
-    every finding indexed without an IP failed. Fixed to omit the field entirely when the
-    caller doesn't provide one.
-  - `spiderfoot_server.py`'s `_start_scan()` posted to `/startscan` without `typelist`/
-    `modulelist`, which this SpiderFoot build 404s on ("Missing parameters") even with
-    `usecase` set — every scan start failed. Fixed by including both, empty, alongside
-    `usecase`. On success this build also returns the scan-list HTML page as the response
-    body instead of the new scan's ID; added a fallback lookup by scan name via `/scanlist`.
-  - `spiderfoot_server.py`'s `_get_status()` treated `/scanstatus/<id>`'s response as a
-    list-of-rows and indexed `data[0]` — but it's actually one flat row directly. `data[0]`
-    silently picked off the scan's *name string* and indexed into its individual characters,
-    so the parsed "status" could never equal `"FINISHED"`/`"ABORTED"`/`"ERROR-FAILED"` and
-    `_wait_for_scan()`'s poll loop ran until timeout no matter how fast the scan actually
-    finished. Fixed to read the flat row directly.
-  - `spiderfoot_server.py`'s `_get_results()` called `/scaneventresults/<id>` as a path
-    segment (404s — SpiderFoot takes `id`/`eventType` as query params) with a wrong field
-    mapping (`type` assumed to be the row's first element; it's actually the last, per
-    SpiderFoot's own `sfwebui.py`). Fixed both the request shape and the field indices.
-- **The env-passthrough bug the demo script itself needed fixing for**: `mcp.
-  StdioServerParameters(env=None)` does NOT mean "inherit the parent process's environment"
-  — the `mcp` package's `stdio_client` treats `None` as "use only a hardcoded safe-inherit
-  allowlist" (`HOME`/`LOGNAME`/`PATH`/`SHELL`/`TERM`/`USER`), silently dropping
-  `EXEC_API_TOKEN`, `SHODAN_API_KEY`, `OPENSEARCH_URL`, `SPIDERFOOT_URL`, `BENTOPDF_URL`, and
-  every other secret/URL the spawned MCP server subprocess actually needs. This produced two
-  distinct, initially-confusing failures — every toolchain-backed tool call 401ing, and
-  `shodan_host` reporting `SHODAN_API_KEY not set` despite the key being correctly set in the
-  parent container's own environment — both traced to the same root cause and both fixed by
-  passing `env=dict(os.environ)` explicitly.
-- **Ollama unreachable from the app container (`Cannot reach http://odysseus-ollama:11434`)**,
-  plus a real, separate bug found while chasing it: `docker-compose.security.yml`'s `odysseus`
-  service hardcoded `OLLAMA_BASE_URL`/`LLM_HOST` with no `.env` interpolation at all, so the
-  var's own neighboring `.env` comment ("change this to point at a host Ollama instead") was
-  never actually true — editing `.env` had zero effect whenever this overlay was in use.
-  Fixed both to `${VAR:-default}`, matching every other overlay var's own pattern. The
-  unreachable-container symptom itself was a leftover from re-running `podman-compose up`
-  under this repo's new "chiron" project name (after the local rename from odysseus-red):
-  podman found the sidecars' fixed `container_name`s already claimed by *stopped* containers
-  from the old "odysseus-red" project and just started those instead of creating fresh ones —
-  landing them on the old `odysseus-red_default` network while the freshly built `chiron_*`
-  containers sat on a different `chiron_default` network, so they could never resolve each
-  other by hostname despite all being "up." Recreating the affected containers (stop, `rm`,
-  re-`up`) put everything on one network again; the 19GB of already-pulled Ollama models
-  living in the orphaned `odysseus-red_ollama-models` volume were copied over rather than
-  re-downloaded.
-- **Ollama now pulls a default model automatically.** New `ollama-pull` one-shot init service
-  in `docker-compose.security.yml` (not gated behind any profile, like `ollama` itself):  pulls
-  `DEFAULT_OLLAMA_MODEL` (default `llama3.2:3b`, `.env`-configurable) into the `ollama` sidecar
-  on every `up`. `ollama pull` is idempotent against an already-present model (confirmed: a
-  second run completes in well under a second, vs. a real multi-second transfer on the first),
-  so this doesn't meaningfully slow down a normal `up` once the model's there — a fresh install
-  now has a usable local model without a manual `ollama pull` step.
-- Phase 2.4's own `yara_server.py` additions were broken against the real toolchain sidecar
-  (only ever exercised through mocked tests until this session actually got the container
-  stack running): `_list_rule_names()` used `sh -c "ls ... 2>/dev/null"`, but the exec API's
-  `ALLOWED_BINARIES` allowlist (`docker/toolchain/exec_api.py`) deliberately has no
-  general-purpose shell — every call 400'd with `binary_not_allowed`. `_read_rule()` used
-  `cat`, which was never in that allowlist either. Fixed `_list_rule_names()` to call `ls`
-  directly (treating "No such file or directory" — a nonexistent rules dir — as "no rules
-  yet" instead of an error) and added `cat` to `ALLOWED_BINARIES` (a plain read-only utility,
-  no more capable than `grep`, already on the list). Verified against the real toolchain
-  container: `Rules` tab now lists and displays a real YARA rule end-to-end.
-- Five Kali toolchain binaries (`nuclei`, `httpx`, `subfinder`, `amass`, `trivy`) were
-  silently failing to install on every fresh build — `docker/toolchain/Dockerfile`'s
-  fixed-filename `.../releases/latest/download/<name>_linux_amd64.zip` URLs 404'd
-  unconditionally because ProjectDiscovery's tools and trivy now embed the version number in
-  the release asset filename (e.g. `nuclei_3.11.1_linux_amd64.zip`, not
-  `nuclei_linux_amd64.zip`); amass's URL also had the wrong case (`Linux` vs `linux`) and the
-  wrong extension (`.zip` vs the real `.tar.gz`). Fixed by resolving each tool's actual latest
-  release tag via the GitHub API first, then building the exact filename that tag really
-  published. All five verified installing successfully in a real rebuild.
-- The bundled OpenSearch service couldn't start at all: `OPENSEARCH_INITIAL_ADMIN_PASSWORD`
-  defaults to the literal string `admin`, which OpenSearch 2.12+'s security plugin rejects
-  outright (needs 8+ chars with upper/lower/digit/special), so the container crash-looped
-  indefinitely on every start. `docker-compose.security.yml`'s own comment already said
-  "Disable security plugin for dev" but the default value did the opposite (`plugins.security.
-  disabled` defaulted to `false`, i.e. enabled) — flipped the default to match the stated
-  intent, and to match `findings_server.py`/`sigma_server.py`'s own plain-`http://` default
-  for `OPENSEARCH_URL` (the security plugin also forces HTTPS, which those callers were never
-  set up for either). A production deployment that wants OpenSearch's own auth on top of
-  Chiron's can still opt in via `OPENSEARCH_SECURITY_DISABLED=false` + `https://` + a real
-  `OPENSEARCH_PASSWORD`.
-- `findings_server.py`'s `_ensure_index()` crashed on every call after the very first one:
-  its `HEAD` existence-check response never carries a body (per HTTP spec), but `_req()`
-  unconditionally called `.json()` on every response, so once the index existed, the empty
-  body raised `json.JSONDecodeError` — an exception `_ensure_index`'s own `except requests.
-  HTTPError` clause doesn't catch, so it escaped uncaught into every findings-summary/search
-  call as `Expecting value: line 1 column 1 (char 0)`. This had presumably been broken since
-  the feature was written; it was only just discovered because OpenSearch itself had never
-  successfully stayed up long enough to exercise it (see above). Fixed `_req()` to skip
-  `.json()` on an empty response body. New `tests/mcp_servers/test_findings_server.py`
-  (the module had no dedicated tests before this) covers the regression directly.
-- The new Security Hub Audit Log tab (see Added below) 500'd on a brand-new instance's very
-  first request: `routes/security_dashboard_routes.py` ran `audit_server._list_invocations()`
-  and `_stats()` concurrently via `asyncio.gather`, and on a fresh `audit.db` both threads
-  raced through `_get_db()`'s one-time `CREATE TABLE`/`CREATE INDEX` setup, one of them losing
-  the race with `sqlite3.OperationalError: database is locked` even with a 10s connect
-  timeout. Fixed by making the two calls sequential in the route handler. Verified with 5
-  repeated cold-start requests all returning 200, then a real `exec_in_toolchain()` call
-  showing up correctly in the tab afterward. New `test_concurrent_first_access_does_not_deadlock`
-  in `tests/mcp_servers/test_audit_server.py` guards `_get_db()` itself against the same race.
-- `ACKNOWLEDGMENTS.md` had one genuine leftover "Odysseus Red" reference the Phase 3 rebrand's
-  line-based sweep missed because it was wrapped across two source lines
-  (`**Odysseus\nRed** (this fork)`) — fixed to `**Chiron** (this fork)`.
-
-### Added
 - **Engagement-scoped "Projects" + a Metasploit MCP server.** Chat sessions can now be
   linked to an Engagement (`Session.engagement_id`, new migration), and any tool call with a
   real network target is checked against that engagement's declared `scope`/`out_of_scope`
@@ -541,6 +374,173 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
   All contrast pairs verified WCAG AA.
 
 ### Fixed
+- (See the hardening pass above — several of those are fixes for real, live gaps, not just
+  new capability: the exec API's timing-unsafe comparison and fail-open default, unhashed
+  session tokens, and the genuinely-plaintext `Note.content`.)
+
+- **Bulk export of everything a security investigation touches** — one downloadable `.zip`
+  covering findings, the audit trail (now including full raw tool output, not just a capped
+  error message), engagement metadata + timeline, assets/services, watchlist entries,
+  detection rules, and the existing one-call PDF report. Two modes, both new `Export`
+  buttons in the Security Hub's Engagements tab (and `GET /api/security/export/engagement/
+  {id}` / `GET /api/security/export/all` directly): one engagement at a time, or everything
+  across every engagement and all time. Reuses each MCP server's own existing structured
+  read helpers (`engagement_server._get_engagement`/`_get_timeline`, `audit_server.
+  _list_invocations`, `watchlist_server._list_watchlist`, `sigma_server`/`yara_server`'s rule
+  readers) rather than re-deriving any of it, plus two new ones added for this feature:
+  `findings_server._export_findings` (full OpenSearch documents, not the aggregated summary
+  `finding_stats` already exposed) and `asset_server._export_data` (its own separate local
+  SQLite assets/services/findings tables — a second findings store distinct from
+  `findings_server`'s OpenSearch index, both included and clearly labeled).
+- **Full raw tool output is now actually captured**, not just a 500-char-capped error
+  message. `mcp_servers/common.py`'s `exec_in_toolchain()` — the one chokepoint every
+  toolchain-backed tool call passes through — now writes the complete, unredacted
+  stdout+stderr of every call (success or failure) to its own file under
+  `data/audit_logs/`, linked from the audit row via a new `raw_log_path` column. This is
+  what the export feature above actually reads back for "raw logs"; before this, a
+  successful call's real output was never persisted anywhere once returned to the caller.
+
+- **A real, latent race in the audit DB's one-time schema migration**, exposed (not caused)
+  by adding the `raw_log_path` column above: `mcp_servers/common.py`'s `_get_audit_db()` and
+  `mcp_servers/audit_server.py`'s `_get_db()` (two independent copies of the same
+  CREATE-TABLE-IF-NOT-EXISTS-then-ALTER-TABLE pattern, per this fork's MCP servers never
+  importing each other) each guarded their one-time setup with a plain module-level bool and
+  no lock — several threads hitting either function concurrently on a brand-new `audit.db`
+  could all see "not yet initialized" and each run the migration block itself.
+  `CREATE TABLE IF NOT EXISTS` tolerates that race; `ALTER TABLE ADD COLUMN` does not
+  (`duplicate column name`) once a second migration joined the first. A single first
+  `ALTER TABLE` (added for `engagement_id` earlier this fork's life) apparently never won
+  that race in practice; a second one reliably did, surfacing as a genuine, reproducible
+  failure in `test_concurrent_first_access_does_not_deadlock`. A first fix (a
+  `threading.Lock()` around just the check-and-set) turned out to be incomplete — every
+  thread still opened its own connection to the file *before* even reaching the lock, so
+  several already-open (idle) connections could still coexist with the one thread running
+  `ALTER TABLE`, and SQLite's schema-lock requirements for DDL turned *that* into a second,
+  equally real "database is locked" failure, confirmed reproducing in ~35% of runs even with
+  the lock in place. The actual fix also moves connection creation itself inside the lock for
+  the first caller, so no other connection exists at all until the schema is fully settled;
+  confirmed with 40 back-to-back runs of the regression test after the fix, 0 failures (vs.
+  ~35% before).
+
+- **`scripts/demo_full_stack.py`** — a single guided-tour script exercising all 22 fork
+  security MCP servers (and, through them, every sidecar: the Kali toolchain, SpiderFoot,
+  OpenSearch, BentoPDF, CyberChef) under one Engagement, speaking the real MCP stdio protocol
+  directly to each server rather than depending on the chat/LLM tool-calling layer. Run it
+  inside the app container with `python3 scripts/demo_full_stack.py`.
+
+- **Five real bugs found while building and live-testing the new demo script above** —
+  each confirmed against the running stack, not just reasoned about:
+  - `mcp_servers/common.py`'s `_target_matches()` (Phase A/I scope enforcement) never
+    extracted a bare hostname from a URL-shaped target before comparing, so a scope entry
+    declared as e.g. `"odysseus-cyberchef"` could never match a `web_vuln_server` tool's
+    full-URL target (`"http://odysseus-cyberchef:8000"`) — every such call was wrongly
+    blocked as out-of-scope. Fixed by also trying `urlparse(value).hostname` when the target
+    looks like a URL.
+  - `findings_server.py`'s `finding_index` defaulted a missing `ip` argument to `""`, which
+    OpenSearch's `ip`-typed field mapping rejects outright (`mapper_parsing_exception`) —
+    every finding indexed without an IP failed. Fixed to omit the field entirely when the
+    caller doesn't provide one.
+  - `spiderfoot_server.py`'s `_start_scan()` posted to `/startscan` without `typelist`/
+    `modulelist`, which this SpiderFoot build 404s on ("Missing parameters") even with
+    `usecase` set — every scan start failed. Fixed by including both, empty, alongside
+    `usecase`. On success this build also returns the scan-list HTML page as the response
+    body instead of the new scan's ID; added a fallback lookup by scan name via `/scanlist`.
+  - `spiderfoot_server.py`'s `_get_status()` treated `/scanstatus/<id>`'s response as a
+    list-of-rows and indexed `data[0]` — but it's actually one flat row directly. `data[0]`
+    silently picked off the scan's *name string* and indexed into its individual characters,
+    so the parsed "status" could never equal `"FINISHED"`/`"ABORTED"`/`"ERROR-FAILED"` and
+    `_wait_for_scan()`'s poll loop ran until timeout no matter how fast the scan actually
+    finished. Fixed to read the flat row directly.
+  - `spiderfoot_server.py`'s `_get_results()` called `/scaneventresults/<id>` as a path
+    segment (404s — SpiderFoot takes `id`/`eventType` as query params) with a wrong field
+    mapping (`type` assumed to be the row's first element; it's actually the last, per
+    SpiderFoot's own `sfwebui.py`). Fixed both the request shape and the field indices.
+- **The env-passthrough bug the demo script itself needed fixing for**: `mcp.
+  StdioServerParameters(env=None)` does NOT mean "inherit the parent process's environment"
+  — the `mcp` package's `stdio_client` treats `None` as "use only a hardcoded safe-inherit
+  allowlist" (`HOME`/`LOGNAME`/`PATH`/`SHELL`/`TERM`/`USER`), silently dropping
+  `EXEC_API_TOKEN`, `SHODAN_API_KEY`, `OPENSEARCH_URL`, `SPIDERFOOT_URL`, `BENTOPDF_URL`, and
+  every other secret/URL the spawned MCP server subprocess actually needs. This produced two
+  distinct, initially-confusing failures — every toolchain-backed tool call 401ing, and
+  `shodan_host` reporting `SHODAN_API_KEY not set` despite the key being correctly set in the
+  parent container's own environment — both traced to the same root cause and both fixed by
+  passing `env=dict(os.environ)` explicitly.
+- **Ollama unreachable from the app container (`Cannot reach http://odysseus-ollama:11434`)**,
+  plus a real, separate bug found while chasing it: `docker-compose.security.yml`'s `odysseus`
+  service hardcoded `OLLAMA_BASE_URL`/`LLM_HOST` with no `.env` interpolation at all, so the
+  var's own neighboring `.env` comment ("change this to point at a host Ollama instead") was
+  never actually true — editing `.env` had zero effect whenever this overlay was in use.
+  Fixed both to `${VAR:-default}`, matching every other overlay var's own pattern. The
+  unreachable-container symptom itself was a leftover from re-running `podman-compose up`
+  under this repo's new "chiron" project name (after the local rename from odysseus-red):
+  podman found the sidecars' fixed `container_name`s already claimed by *stopped* containers
+  from the old "odysseus-red" project and just started those instead of creating fresh ones —
+  landing them on the old `odysseus-red_default` network while the freshly built `chiron_*`
+  containers sat on a different `chiron_default` network, so they could never resolve each
+  other by hostname despite all being "up." Recreating the affected containers (stop, `rm`,
+  re-`up`) put everything on one network again; the 19GB of already-pulled Ollama models
+  living in the orphaned `odysseus-red_ollama-models` volume were copied over rather than
+  re-downloaded.
+- **Ollama now pulls a default model automatically.** New `ollama-pull` one-shot init service
+  in `docker-compose.security.yml` (not gated behind any profile, like `ollama` itself):  pulls
+  `DEFAULT_OLLAMA_MODEL` (default `llama3.2:3b`, `.env`-configurable) into the `ollama` sidecar
+  on every `up`. `ollama pull` is idempotent against an already-present model (confirmed: a
+  second run completes in well under a second, vs. a real multi-second transfer on the first),
+  so this doesn't meaningfully slow down a normal `up` once the model's there — a fresh install
+  now has a usable local model without a manual `ollama pull` step.
+- Phase 2.4's own `yara_server.py` additions were broken against the real toolchain sidecar
+  (only ever exercised through mocked tests until this session actually got the container
+  stack running): `_list_rule_names()` used `sh -c "ls ... 2>/dev/null"`, but the exec API's
+  `ALLOWED_BINARIES` allowlist (`docker/toolchain/exec_api.py`) deliberately has no
+  general-purpose shell — every call 400'd with `binary_not_allowed`. `_read_rule()` used
+  `cat`, which was never in that allowlist either. Fixed `_list_rule_names()` to call `ls`
+  directly (treating "No such file or directory" — a nonexistent rules dir — as "no rules
+  yet" instead of an error) and added `cat` to `ALLOWED_BINARIES` (a plain read-only utility,
+  no more capable than `grep`, already on the list). Verified against the real toolchain
+  container: `Rules` tab now lists and displays a real YARA rule end-to-end.
+- Five Kali toolchain binaries (`nuclei`, `httpx`, `subfinder`, `amass`, `trivy`) were
+  silently failing to install on every fresh build — `docker/toolchain/Dockerfile`'s
+  fixed-filename `.../releases/latest/download/<name>_linux_amd64.zip` URLs 404'd
+  unconditionally because ProjectDiscovery's tools and trivy now embed the version number in
+  the release asset filename (e.g. `nuclei_3.11.1_linux_amd64.zip`, not
+  `nuclei_linux_amd64.zip`); amass's URL also had the wrong case (`Linux` vs `linux`) and the
+  wrong extension (`.zip` vs the real `.tar.gz`). Fixed by resolving each tool's actual latest
+  release tag via the GitHub API first, then building the exact filename that tag really
+  published. All five verified installing successfully in a real rebuild.
+- The bundled OpenSearch service couldn't start at all: `OPENSEARCH_INITIAL_ADMIN_PASSWORD`
+  defaults to the literal string `admin`, which OpenSearch 2.12+'s security plugin rejects
+  outright (needs 8+ chars with upper/lower/digit/special), so the container crash-looped
+  indefinitely on every start. `docker-compose.security.yml`'s own comment already said
+  "Disable security plugin for dev" but the default value did the opposite (`plugins.security.
+  disabled` defaulted to `false`, i.e. enabled) — flipped the default to match the stated
+  intent, and to match `findings_server.py`/`sigma_server.py`'s own plain-`http://` default
+  for `OPENSEARCH_URL` (the security plugin also forces HTTPS, which those callers were never
+  set up for either). A production deployment that wants OpenSearch's own auth on top of
+  Chiron's can still opt in via `OPENSEARCH_SECURITY_DISABLED=false` + `https://` + a real
+  `OPENSEARCH_PASSWORD`.
+- `findings_server.py`'s `_ensure_index()` crashed on every call after the very first one:
+  its `HEAD` existence-check response never carries a body (per HTTP spec), but `_req()`
+  unconditionally called `.json()` on every response, so once the index existed, the empty
+  body raised `json.JSONDecodeError` — an exception `_ensure_index`'s own `except requests.
+  HTTPError` clause doesn't catch, so it escaped uncaught into every findings-summary/search
+  call as `Expecting value: line 1 column 1 (char 0)`. This had presumably been broken since
+  the feature was written; it was only just discovered because OpenSearch itself had never
+  successfully stayed up long enough to exercise it (see above). Fixed `_req()` to skip
+  `.json()` on an empty response body. New `tests/mcp_servers/test_findings_server.py`
+  (the module had no dedicated tests before this) covers the regression directly.
+- The new Security Hub Audit Log tab (see Added below) 500'd on a brand-new instance's very
+  first request: `routes/security_dashboard_routes.py` ran `audit_server._list_invocations()`
+  and `_stats()` concurrently via `asyncio.gather`, and on a fresh `audit.db` both threads
+  raced through `_get_db()`'s one-time `CREATE TABLE`/`CREATE INDEX` setup, one of them losing
+  the race with `sqlite3.OperationalError: database is locked` even with a 10s connect
+  timeout. Fixed by making the two calls sequential in the route handler. Verified with 5
+  repeated cold-start requests all returning 200, then a real `exec_in_toolchain()` call
+  showing up correctly in the tab afterward. New `test_concurrent_first_access_does_not_deadlock`
+  in `tests/mcp_servers/test_audit_server.py` guards `_get_db()` itself against the same race.
+- `ACKNOWLEDGMENTS.md` had one genuine leftover "Odysseus Red" reference the Phase 3 rebrand's
+  line-based sweep missed because it was wrapped across two source lines
+  (`**Odysseus\nRed** (this fork)`) — fixed to `**Chiron** (this fork)`.
+
 - `--accent` was referenced ~850 times across `style.css`
   (`var(--accent, var(--red))` fallback chains) but never once defined —
   every call site silently fell through to `--red`. `--fg-muted` was
