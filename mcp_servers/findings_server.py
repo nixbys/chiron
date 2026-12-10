@@ -46,6 +46,15 @@ def _req(method: str, path: str, body: dict | None = None) -> dict:
         verify=False,  # self-signed cert common in dev; set OPENSEARCH_URL with https and real cert in prod
     )
     resp.raise_for_status()
+    # HEAD responses (used by _ensure_index's existence check below) never
+    # carry a body per HTTP spec -- resp.json() on empty text always raises
+    # json.JSONDecodeError, which _ensure_index's `except requests.HTTPError`
+    # doesn't catch, so it used to escape uncaught on every call after the
+    # index's first creation (HEAD 404 → HTTPError → caught; HEAD 200 once it
+    # exists → empty-body decode crash → not caught). Any other empty-body
+    # response (some DELETE calls too) gets the same safe treatment.
+    if not resp.content:
+        return {}
     return resp.json()
 
 
@@ -85,6 +94,37 @@ def _ensure_index() -> str | None:
         return None
     except Exception as exc:  # noqa: BLE001
         return str(exc)
+
+
+def _export_findings(engagement: str | None = None, size: int = 5000) -> list[dict]:
+    """Full documents (not the finding_search tool's formatted text table),
+    for direct import by routes/export_routes.py -- same structured-JSON
+    convention every other server's own _list_*/_export_* helper follows.
+    OpenSearch caps a single query at index.max_result_window (10000 by
+    default); `size` should stay under that for a normal engagement-scoped
+    export, and a caller wanting a true full-index dump should paginate
+    with search_after instead -- not needed yet at this fork's data scale."""
+    if err := _ensure_index():
+        return [{"error": err}]
+    body: dict = {
+        "size": min(size, 10000),
+        "sort": [{"created_at": {"order": "desc", "unmapped_type": "date"}}],
+    }
+    if engagement:
+        body["query"] = {"term": {"engagement": engagement}}
+    else:
+        body["query"] = {"match_all": {}}
+    try:
+        resp = _req("POST", f"/{_INDEX}/_search", body)
+    except Exception as exc:  # noqa: BLE001
+        return [{"error": str(exc)}]
+    hits = resp.get("hits", {}).get("hits", [])
+    out = []
+    for h in hits:
+        doc = dict(h.get("_source") or {})
+        doc["_id"] = h.get("_id")
+        out.append(doc)
+    return out
 
 
 TOOLS = [
@@ -186,7 +226,6 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:  # noqa: C
                 "title": arguments["title"],
                 "severity": arguments["severity"],
                 "engagement": arguments.get("engagement", "default"),
-                "ip": arguments.get("ip", ""),
                 "port": arguments.get("port"),
                 "cve_id": arguments.get("cve_id", ""),
                 "cvss": arguments.get("cvss"),
@@ -198,6 +237,11 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:  # noqa: C
                 "created_at": now,
                 "updated_at": now,
             }
+            # "ip" is mapped as OpenSearch type "ip" (see _ensure_index below),
+            # which rejects "" outright -- omit the field entirely rather than
+            # defaulting to empty string when the caller doesn't provide one.
+            if ip := arguments.get("ip"):
+                doc["ip"] = ip
             resp = _req("POST", f"/{_INDEX}/_doc", doc)
             result = f"Finding indexed. ID: {resp.get('_id', '?')}  Result: {resp.get('result', '?')}"
 

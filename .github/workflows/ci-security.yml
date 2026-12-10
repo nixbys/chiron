@@ -1,4 +1,4 @@
-name: CI (odysseus-red)
+name: CI (chiron)
 
 on:
   workflow_dispatch: {}
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
       - run: pip install bandit[toml]
@@ -65,6 +65,8 @@ jobs:
             mcp_servers/sigma_server.py \
             mcp_servers/host_telemetry_server.py \
             mcp_servers/compliance_server.py \
+            mcp_servers/audit_server.py \
+            mcp_servers/msf_server.py \
             modules/ \
             -ll -f json -o bandit-report.json 2>/dev/null || \
           bandit -r \
@@ -89,9 +91,11 @@ jobs:
             mcp_servers/sigma_server.py \
             mcp_servers/host_telemetry_server.py \
             mcp_servers/compliance_server.py \
+            mcp_servers/audit_server.py \
+            mcp_servers/msf_server.py \
             modules/ \
             -ll
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: bandit-report
@@ -104,7 +108,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
       - run: pip install pip-audit
@@ -115,7 +119,7 @@ jobs:
             --format json \
             --ignore-vuln GHSA-r9dh-wcxw-q64v \
             2>/dev/null || pip-audit -r requirements.txt
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: pip-audit-report
@@ -128,7 +132,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
           cache: pip
@@ -160,7 +164,9 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
             | sh -s -- -b /usr/local/bin latest
       - name: Scan image with trivy
-        # exit-code 0 so unfixed vulns do not block CI — results are informational
+        # exit-code 0 so unfixed HIGH vulns do not block CI — this report is
+        # informational (uploaded as an artifact below); the separate step
+        # after this one is the actual blocking gate, CRITICAL-only.
         run: |
           trivy image \
             --format table \
@@ -170,11 +176,45 @@ jobs:
             --output trivy-results.txt \
             odysseus-toolchain:ci || true
           cat trivy-results.txt
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
           name: trivy-results
           path: trivy-results.txt
+      - name: Fail on fixable CRITICAL vulnerabilities
+        # Separate invocation, not a second --severity pass over the same
+        # report: trivy's --exit-code applies uniformly to whatever
+        # --severity list is given in one run, so the informational
+        # CRITICAL+HIGH report above (deliberately non-blocking) and this
+        # actual gate (CRITICAL-only, blocking) need to be two trivy calls.
+        # --ignore-unfixed still applies -- this blocks on vulnerabilities
+        # that are both the most severe *and* have a fix available today,
+        # not every CVE ever recorded against any package.
+        #
+        # --skip-dirs excludes nuclei's own bundled detection-rule
+        # templates: one of their regex patterns for matching a leaked GCP
+        # service-account key looks enough like key material itself that
+        # trivy's secret scanner flags the pattern as a CRITICAL secret --
+        # a false positive against nuclei's own threat-intel data, not
+        # anything this image actually leaks.
+        #
+        # --ignorefile suppresses two CVEs baked into pre-built upstream Go
+        # binaries (nuclei/httpx/subfinder) that this Dockerfile downloads
+        # as release artifacts -- transitive golang.org/x/crypto and Go
+        # stdlib versions we don't control or rebuild ourselves; see
+        # docker/toolchain/.trivyignore for exactly which CVEs and why.
+        # Confirmed clean against the current image with both exclusions
+        # in place -- if a NEW fixable CRITICAL shows up in anything this
+        # job actually builds, this step blocks on it.
+        run: |
+          trivy image \
+            --format table \
+            --severity CRITICAL \
+            --ignore-unfixed \
+            --skip-dirs /root/nuclei-templates \
+            --ignorefile docker/toolchain/.trivyignore \
+            --exit-code 1 \
+            odysseus-toolchain:ci
 
   python-syntax:
     name: Python syntax (compileall — fork additions)
@@ -183,7 +223,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
       - run: python -m compileall -q mcp_servers/ modules/
@@ -213,7 +253,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
       - name: Validate skill YAML files

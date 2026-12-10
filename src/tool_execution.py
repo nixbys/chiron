@@ -354,6 +354,126 @@ _MCP_TOOL_MAP = {
 }
 _EMAIL_MCP_OWNER_ARG = "_odysseus_owner"
 
+# Tool names (the bare part after mcp__{server_id}__ -- server_id is a
+# random per-registration id for these fork-added servers, never a fixed
+# slug, so matching has to be by tool name, not by a "mcp__recon__" prefix)
+# that call mcp_servers/common.py's check_scope() and so accept an
+# engagement_id arg. Kept as an explicit set (mirroring FORK_SECURITY_
+# SERVERS in scripts/mcp_health_check.py) rather than injecting into every
+# mcp__ call, since most tools have no scope concept at all.
+_ENGAGEMENT_SCOPED_MCP_TOOLS = {
+    "nmap_scan", "masscan_scan", "tls_cert_info",
+    "nikto_scan", "gobuster_dir", "sqlmap_scan", "nuclei_scan", "ffuf_fuzz",
+    "harvester", "dns_enum", "subdomain_enum", "whois_lookup",
+    "shodan_host", "censys_host",
+    "watchlist_add",
+    "yara_scan",
+    "secrets_scan",
+}
+
+
+# Phase K: sessions already nudged once about running a scope-enforceable
+# tool unscoped, this process's lifetime -- in-memory and best-effort by
+# design (a soft advisory, not a correctness guarantee; a process restart
+# re-nudging a long-lived session once more is an acceptable trade-off for
+# not needing a persisted flag for something this low-stakes).
+_nudged_unscoped_sessions: set[str] = set()
+
+_UNSCOPED_NUDGE_TEXT = (
+    "\n\n[Note: this chat isn't linked to a Project (Engagement), so scope "
+    "isn't being enforced for this call. Attach one in the Security Hub if "
+    "this work needs guardrails -- this notice won't repeat for the rest of "
+    "this chat.]"
+)
+
+
+# gitleaks' own -v summary line, e.g. "10:15AM WRN leaks found: 2" or
+# "10:15AM INF no leaks found" -- best-effort text parsing (a parse miss
+# just means the auto-file below is skipped, never a crash; same
+# philosophy src/builtin_actions.py's _parse_scheduled_recon_output
+# already documents for scraping other tools' free-text output).
+_GITLEAKS_LEAK_COUNT_RE = re.compile(r"leaks found:\s*(\d+)", re.IGNORECASE)
+
+
+async def _auto_file_secrets_scan_finding(mcp, result: Dict, args: Dict, session_id: Optional[str]) -> None:
+    """Phase L: a secret gitleaks finds is currently a dead-end text
+    result -- wire it into the same findings_server pipeline every other
+    detector already uses (ADR 007's "one pipeline, not parallel
+    systems"), instead of leaving it a one-off chat message the model has
+    to remember to act on itself.
+
+    osint_server.py can't do this itself: MCP servers in this fork never
+    import each other or call another server's tools directly (see that
+    module's own docstring) -- this runs here instead, in the one place
+    that already sits between every MCP call and its result and already
+    has a live MCP manager to call *other* servers' tools through."""
+    if not isinstance(result, dict) or result.get("error"):
+        return
+    text = result.get("stdout") or ""
+    m = _GITLEAKS_LEAK_COUNT_RE.search(text)
+    leak_count = int(m.group(1)) if m else 0
+    if leak_count <= 0:
+        return
+    try:
+        # Resolve via the `mcp` object already in scope here, not
+        # src.builtin_actions._find_qualified_tool's own independent
+        # get_mcp_manager() lookup -- that helper is written for scheduled
+        # actions calling it fresh from the main process, and pulling a
+        # *second*, possibly-different manager reference in from here
+        # would silently diverge from the one this dispatch call actually
+        # used.
+        findings_tool = next(
+            (t["qualified_name"] for t in mcp.get_all_tools()
+             if t["name"] == "finding_index" and not t.get("is_disabled")),
+            None,
+        )
+        if not findings_tool:
+            return
+        repo_url = args.get("repo_url", "(unknown repo)")
+        engagement_id = args.get("engagement_id")
+        await mcp.call_tool(findings_tool, {
+            "title": f"{leak_count} leaked secret(s) found in {repo_url}",
+            "severity": "high",
+            "tool": "secrets_scan",
+            "description": (
+                f"gitleaks found {leak_count} potential credential(s)/API key(s)/token(s) "
+                f"in {repo_url}'s git history. Secret values are redacted in the raw scan "
+                "output -- review the chat transcript for file/line/rule details, then "
+                "rotate anything confirmed live."
+            ),
+            "engagement": engagement_id,
+            "tags": ["secrets", "credential-leak"],
+        })
+        if engagement_id:
+            import mcp_servers.engagement_server as engagement_mod
+            engagement_mod._log_event(
+                engagement_id, "finding_added",
+                f"{leak_count} leaked secret(s) found in {repo_url}", "",
+            )
+        result["stdout"] = text + f"\n\n[Filed as a finding: {leak_count} leaked secret(s) in {repo_url}]"
+    except Exception as e:  # noqa: BLE001
+        logger.warning("secrets_scan: auto-file finding failed: %s", e, exc_info=True)
+
+
+def _session_engagement_id(session_id: Optional[str]) -> Optional[str]:
+    """Look up the Engagement ("Project") a chat session is attached to, if
+    any -- a cheap point lookup rather than threading a new parameter down
+    through every layer above execute_tool_block (session_id is already a
+    live parameter at every tool-call site)."""
+    if not session_id:
+        return None
+    try:
+        from core.database import Session as DbSession, SessionLocal
+        db = SessionLocal()
+        try:
+            row = db.query(DbSession.engagement_id).filter(DbSession.id == session_id).first()
+            return row.engagement_id if row else None
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not resolve engagement_id for session %r", session_id, exc_info=True)
+        return None
+
 
 def _parse_qualified_mcp_args(tool: str, content: str) -> tuple[Dict, Optional[str]]:
     raw = (content or "").strip()
@@ -1163,7 +1283,20 @@ async def _execute_tool_block_impl(
                 if tool.startswith("mcp__email__") and owner:
                     args = dict(args)
                     args[_EMAIL_MCP_OWNER_ARG] = owner
+                _mcp_tool_name = tool.split("__", 2)[-1] if tool.count("__") >= 2 else ""
+                _needs_unscoped_nudge = False
+                if _mcp_tool_name in _ENGAGEMENT_SCOPED_MCP_TOOLS and "engagement_id" not in args:
+                    if _eng_id := _session_engagement_id(session_id):
+                        args = dict(args)
+                        args["engagement_id"] = _eng_id
+                    elif session_id and session_id not in _nudged_unscoped_sessions:
+                        _nudged_unscoped_sessions.add(session_id)
+                        _needs_unscoped_nudge = True
                 result = await mcp.call_tool(tool, args)
+                if _mcp_tool_name == "secrets_scan":
+                    await _auto_file_secrets_scan_finding(mcp, result, args, session_id)
+                if _needs_unscoped_nudge and isinstance(result, dict) and not result.get("error"):
+                    result["stdout"] = (result.get("stdout") or "") + _UNSCOPED_NUDGE_TEXT
         else:
             desc = f"mcp: {tool}"
             result = {"error": "MCP manager not available", "exit_code": 1}

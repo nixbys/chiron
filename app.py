@@ -596,7 +596,6 @@ upload_handler    = components["upload_handler"]
 app.state.upload_handler = upload_handler
 personal_docs_mgr = components["personal_docs_manager"]
 app.state.personal_docs_manager = personal_docs_mgr
-api_key_manager   = components["api_key_manager"]
 preset_manager    = components["preset_manager"]
 chat_processor    = components["chat_processor"]
 research_handler  = components["research_handler"]
@@ -631,7 +630,7 @@ async def web_search_error_handler(request: Request, exc: WebSearchError):
 # ========= WEBHOOK MANAGER =========
 from src.webhook_manager import WebhookManager
 
-webhook_manager = WebhookManager(api_key_manager=api_key_manager)
+webhook_manager = WebhookManager()
 
 # ========= INCLUDE ROUTERS =========
 
@@ -840,6 +839,11 @@ from routes.security_dashboard_routes import setup_security_dashboard_routes
 app.include_router(setup_security_dashboard_routes())
 logger.info("Security dashboard routes initialized")
 
+from routes.export_routes import setup_export_routes
+
+app.include_router(setup_export_routes())
+logger.info("Security export routes initialized")
+
 from routes.toolchain_routes import setup_toolchain_routes
 
 app.include_router(setup_toolchain_routes())
@@ -859,7 +863,7 @@ logger.info("AI interaction tools initialized (session, memory, RAG, UI control)
 
 # Webhooks
 from routes.webhook.webhook_routes import setup_webhook_routes
-app.include_router(setup_webhook_routes(webhook_manager, auth_manager, session_manager, api_key_manager))
+app.include_router(setup_webhook_routes(webhook_manager, auth_manager, session_manager))
 
 # API Tokens
 from routes.api_token_routes import setup_api_token_routes
@@ -949,6 +953,14 @@ async def serve_tasks(request: Request):
 @app.get("/library")
 async def serve_library(request: Request):
     return await serve_index(request)
+
+@app.get("/security")
+async def serve_security_hub(request: Request):
+    """Security Hub -- a genuinely standalone page (like /login), not a
+    deep link into the chat SPA's modal system the way /notes, /calendar,
+    etc. above are. Admin-gated automatically by AuthMiddleware, same as
+    every other non-exempt path -- no extra check needed here."""
+    return serve_html_with_nonce(request, abs_join(BASE_DIR, "static/security.html"))
 
 @app.get("/backgrounds")
 async def serve_backgrounds(request: Request):
@@ -1316,4 +1328,18 @@ if __name__ == "__main__":
     bind_host = os.getenv("APP_BIND", "127.0.0.1")
     bind_port = int(os.getenv("APP_PORT", "7000"))
 
-    uvicorn.run(app, host=bind_host, port=bind_port, log_level="info")
+    # Optional in-app TLS -- additive to the existing reverse-proxy-fronted
+    # model (SECURITY.md's own documented default: put a trusted proxy or
+    # VPN in front and let it terminate HTTPS). Set both SSL_KEYFILE and
+    # SSL_CERTFILE to have uvicorn terminate TLS itself instead -- for a
+    # container/Compose deployment, the same two env vars are read by
+    # docker/entrypoint.sh, which passes the equivalent --ssl-keyfile/
+    # --ssl-certfile flags to the real `uvicorn app:app` CLI invocation
+    # (this __main__ block never runs there). See docs/TLS.md.
+    ssl_keyfile = os.getenv("SSL_KEYFILE") or None
+    ssl_certfile = os.getenv("SSL_CERTFILE") or None
+
+    uvicorn.run(
+        app, host=bind_host, port=bind_port, log_level="info",
+        ssl_keyfile=ssl_keyfile, ssl_certfile=ssl_certfile,
+    )

@@ -17,10 +17,50 @@ from mcp.types import TextContent, Tool
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mcp_servers.common import exec_in_toolchain, mcp_error
 
+# yara_scan's target is a filesystem path, not a host -- no check_scope()
+# call (there's no meaningful "in scope"/"out of scope" for a path), but it
+# still accepts an engagement_id to tag onto the audit trail so a scan can
+# be attributed to a project, same as every other toolchain-backed tool.
+
 server = Server("yara")
 
 _RULES_DIR = "/workspaces/yara_rules"
 _SCAN_DIR = "/workspaces"
+
+
+def _list_rule_names() -> list[str] | None:
+    """Structured rule-name list (no extension), for direct import by the
+    security dashboard's rule-management route. Returns None if the
+    toolchain sidecar is unreachable/misconfigured rather than raising --
+    the route treats this as a best-effort panel, same as the dashboard's
+    other sections.
+
+    Calls `ls` directly (no `sh -c` wrapper) -- the exec API's
+    ALLOWED_BINARIES allowlist (docker/toolchain/exec_api.py) deliberately
+    has no general-purpose shell, so a nonexistent rules directory surfaces
+    as a nonzero exit + stderr rather than being silently redirected away;
+    treated the same as "no rules yet" here, same as `_read_rule`'s
+    existing not_found handling below."""
+    raw = exec_in_toolchain(["ls", "-1", _RULES_DIR], timeout=10)
+    if raw.startswith("[error:"):
+        return None
+    if raw == "(no output)" or "No such file or directory" in raw:
+        return []
+    return sorted(name[:-4] for name in raw.splitlines() if name.endswith(".yar"))
+
+
+def _read_rule(name: str) -> tuple[str | None, str | None]:
+    """Load a stored rule's raw content via the toolchain sidecar. Returns
+    (content, error)."""
+    if not name.replace("_", "").isalnum():
+        return None, mcp_error("invalid_name", "Rule name must be alphanumeric and underscores only")
+    raw = exec_in_toolchain(["cat", f"{_RULES_DIR}/{name}.yar"], timeout=10)
+    if raw.startswith("[error:"):
+        return None, raw
+    if "No such file or directory" in raw:
+        return None, mcp_error("not_found", f"No stored rule named {name!r}")
+    return raw, None
+
 
 TOOLS = [
     Tool(
@@ -49,6 +89,10 @@ TOOLS = [
                     "default": True,
                 },
                 "timeout": {"type": "integer", "default": 120},
+                "engagement_id": {
+                    "type": "string",
+                    "description": "Engagement (\"Project\") to tag this scan with in the audit trail (no scope check -- a filesystem path has no in/out-of-scope concept).",
+                },
             },
             "required": ["target"],
         },
@@ -111,7 +155,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
         if recursive:
             cmd.append("-r")
         cmd += [rules_arg, target]
-        result = exec_in_toolchain(cmd, timeout=timeout)
+        result = exec_in_toolchain(cmd, timeout=timeout, engagement_id=arguments.get("engagement_id"))
 
     elif name == "yara_rule_write":
         rule_name = arguments["name"]

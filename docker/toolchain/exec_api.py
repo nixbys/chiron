@@ -9,25 +9,60 @@ Listens on 0.0.0.0:8088. Accessible only on the internal compose network —
 the port is never published to the host.
 
 Security:
-  Set EXEC_API_TOKEN in environment to require Bearer auth on every request.
+  EXEC_API_TOKEN is required -- this API is arbitrary command execution
+  behind a Bearer check, so the process refuses to start without a real
+  token (see _validate_token_or_exit below), rather than silently falling
+  back to accepting every request unauthenticated. Set
+  EXEC_API_ALLOW_INSECURE=true to explicitly opt out of that check for a
+  throwaway local/dev setup -- never for anything reachable beyond a
+  single trusted host.
   All invocations are logged as JSON lines to EXEC_LOG_FILE (default
   /var/log/exec_api.jsonl) — mountable as a shared volume for audit purposes.
-  args[0] (the binary) is checked against ALLOWED_BINARIES below — only the
-  tools this image actually installs (see docker/toolchain/Dockerfile) may
-  be invoked. The MCP servers that call this API always choose args[0]
-  themselves (mcp_servers/common.py); an agent/user only ever influences the
-  trailing arguments, never which program runs. The allowlist makes that
-  assumption a hard server-side boundary instead of an implicit one.
+  args[0] must be the bare name of a binary in ALLOWED_BINARIES below, never
+  a path, so a file placed elsewhere under an allowed name can't run.
+  The allowlist limits mistakes; it is not a sandbox. Several allowed tools
+  (git, nmap, msfconsole, ...) can run code through their own arguments, so
+  anyone holding the token can execute code here. The container is the
+  boundary, and MCP servers must validate the arguments they pass.
 """
 import json
 import logging
 import os
+import secrets
 import subprocess
+import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+# .env.example ships EXEC_API_TOKEN as this literal placeholder --
+# SECURITY.md already calls it out as unsafe for any deployment; treat it
+# the same as "unset" rather than trusting it as a real secret.
+_INSECURE_PLACEHOLDER = "change_me_before_deploy"
+
 _TOKEN = os.environ.get("EXEC_API_TOKEN", "")
+_ALLOW_INSECURE = os.environ.get("EXEC_API_ALLOW_INSECURE", "").strip().lower() in ("1", "true", "yes")
+
+
+def _validate_token_or_exit() -> None:
+    """Refuse to start unauthenticated by default -- this API is arbitrary
+    command execution. Before this check, an unset/placeholder
+    EXEC_API_TOKEN silently ran the server wide open (_authorized()
+    returned True unconditionally), with only a one-line startup log
+    distinguishing "authenticated" from "unauthenticated" mode. Set
+    EXEC_API_ALLOW_INSECURE=true for an explicit, deliberate opt-out."""
+    if _ALLOW_INSECURE:
+        return
+    if not _TOKEN or _TOKEN == _INSECURE_PLACEHOLDER:
+        print(
+            "FATAL: EXEC_API_TOKEN is unset or still the insecure placeholder "
+            "value from .env.example. This API runs arbitrary commands -- "
+            "set a real token (`openssl rand -hex 32`), or set "
+            "EXEC_API_ALLOW_INSECURE=true to run unauthenticated anyway "
+            "(never for anything beyond a single trusted local host).",
+            file=sys.stderr, flush=True,
+        )
+        sys.exit(1)
 
 # Keep in sync with the tools installed by docker/toolchain/Dockerfile.
 ALLOWED_BINARIES = frozenset({
@@ -46,11 +81,15 @@ ALLOWED_BINARIES = frozenset({
     # Go-based recon suite
     "nuclei", "httpx", "subfinder", "amass",
     # Misc utilities the sidecar exposes
-    "trivy", "jq", "git", "unzip", "7z",
+    "trivy", "jq", "git", "unzip", "7z", "gitleaks",
     # Base coreutils/grep the MCP servers shell out to directly (yara_server's
-    # rule-file writes, exploit_server's local Metasploit module grep) —
-    # always present on the base image, not separately apt-installed.
-    "ls", "mkdir", "tee", "grep",
+    # rule-file writes/reads/listing, exploit_server's local Metasploit
+    # module grep, osint_server's secrets_scan clearing its own fixed
+    # scratch checkout dir before each clone) — always present on the base
+    # image, not separately apt-installed. No general-purpose shell (sh/
+    # bash) is ever allowed here — MCP servers must call one of these
+    # directly, not chain commands.
+    "ls", "mkdir", "tee", "grep", "cat", "rm",
 })
 
 _log_path = Path(os.environ.get("EXEC_LOG_FILE", "/var/log/exec_api.jsonl"))
@@ -81,8 +120,11 @@ class ExecHandler(BaseHTTPRequestHandler):
 
     def _authorized(self) -> bool:
         if not _TOKEN:
+            # Only reachable when EXEC_API_ALLOW_INSECURE=true -- see
+            # _validate_token_or_exit(), called before the server ever
+            # starts serving.
             return True
-        return self.headers.get("Authorization", "") == f"Bearer {_TOKEN}"
+        return secrets.compare_digest(self.headers.get("Authorization", ""), f"Bearer {_TOKEN}")
 
     def do_POST(self):
         if self.path != "/exec":
@@ -99,7 +141,11 @@ class ExecHandler(BaseHTTPRequestHandler):
         timeout = int(body.get("timeout", 120))
         stdin_data = body.get("stdin")
 
-        binary = Path(args[0]).name if args else ""
+        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+            self._send_json(400, {"error": "invalid_args", "detail": "args must be a list of strings"})
+            return
+
+        binary = args[0] if args else ""
         if binary not in ALLOWED_BINARIES:
             _log({"ts": time.time(), "cmd": [binary], "exit": -1,
                   "error": "binary_not_allowed"})
@@ -141,6 +187,7 @@ class ExecHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    mode = "authenticated" if _TOKEN else "unauthenticated"
+    _validate_token_or_exit()
+    mode = "authenticated" if _TOKEN else "unauthenticated (EXEC_API_ALLOW_INSECURE=true)"
     print(f"toolchain exec API listening on :8088 ({mode})", flush=True)
     HTTPServer(("0.0.0.0", 8088), ExecHandler).serve_forever()

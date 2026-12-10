@@ -41,7 +41,7 @@ Please report vulnerabilities privately via GitHub security advisories if availa
 
 ---
 
-## Odysseus Red — Additional Security Guidance
+## Chiron — Additional Security Guidance
 
 This fork adds a Kali Linux sidecar, OpenSearch, and 20 MCP servers that execute security tools. The following guidance applies in addition to everything above.
 
@@ -64,8 +64,8 @@ Before any active scan:
 
 ### OpenSearch
 
-- The bundled OpenSearch instance uses default credentials (`admin`/`admin`) — change `OPENSEARCH_USER`/`OPENSEARCH_PASSWORD` before any shared deployment.
-- Do not expose port 9200 outside the internal network.
+- The bundled OpenSearch instance runs with its security plugin **disabled by default** (no auth, plain HTTP) — appropriate only because it's also loopback-only (below). For any shared/network-adjacent deployment, set `OPENSEARCH_SECURITY_DISABLED=false`, switch `OPENSEARCH_URL` to `https://`, and set a real `OPENSEARCH_PASSWORD` (8+ chars, upper+lower+digit+special — OpenSearch's own security plugin refuses to start on anything weaker, including the literal string `admin`).
+- Published on `127.0.0.1:9200` (loopback only, so the Security Hub's Connected Services panel can reach it) — do not change this to `0.0.0.0` for any network-exposed deployment.
 
 ### OSINT / Threat-Intel API Keys
 
@@ -85,4 +85,4 @@ In addition to `.env`, protect:
 
 ### Reporting Issues in Fork Additions
 
-For vulnerabilities in MCP servers (`mcp_servers/`), the Dockerfile, or the exec API, open a GitHub security advisory on this repo (`nixbys/odysseus-red`). For vulnerabilities in upstream Odysseus code (`routes/`, `src/`, etc.), report to `pewdiepie-archdaemon/odysseus` upstream.
+For vulnerabilities in MCP servers (`mcp_servers/`), the Dockerfile, or the exec API, open a GitHub security advisory on this repo (`nixbys/chiron`). For vulnerabilities in upstream Odysseus code (`routes/`, `src/`, etc.), report to `pewdiepie-archdaemon/odysseus` upstream.

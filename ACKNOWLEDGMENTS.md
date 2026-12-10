@@ -51,7 +51,7 @@ just composed.
 | [ChromaDB](https://github.com/chroma-core/chroma) | `chromadb/chroma:latest` | Vector store for memory / RAG | Apache-2.0 |
 | [ntfy](https://github.com/binwiederhier/ntfy) | `binwiederhier/ntfy` | Push notifications (self-hosted reminders) | Apache-2.0 / GPL-2.0 |
 
-## Bundled via `docker-compose.security.yml` (Odysseus Red security overlay)
+## Bundled via `docker-compose.security.yml` (Chiron security overlay)
 
 This fork layers a second compose file on top of the base one
 (`podman-compose -f docker-compose.yml -f docker-compose.security.yml
@@ -64,6 +64,7 @@ just composed:
 |---|---|---|---|
 | [SpiderFoot](https://github.com/smicallef/spiderfoot) (via the [`fopina/spiderfoot`](https://hub.docker.com/r/fopina/spiderfoot) image) | `docker.io/fopina/spiderfoot:latest` | 200+ correlated OSINT modules | MIT |
 | [BentoPDF](https://github.com/alam00000/bentopdf) | `ghcr.io/alam00000/bentopdf-simple:latest` | Client-side PDF toolkit (redact, sign, convert) | AGPL-3.0 |
+| [CyberChef](https://github.com/gchq/CyberChef) (via the [`mpepping/cyberchef`](https://hub.docker.com/r/mpepping/cyberchef) image) | `docker.io/mpepping/cyberchef:latest` | Manual data-transformation workbench | Apache-2.0 |
 | [OpenSearch](https://github.com/opensearch-project/OpenSearch) | `docker.io/opensearchproject/opensearch:2.17.0` | Findings persistence index | Apache-2.0 |
 
 The `toolchain` sidecar (`odysseus-toolchain`) isn't in this table because
@@ -172,7 +173,7 @@ credit:
 
 ### License-compatibility notes (for the repo's own LICENSE choice)
 
-Odysseus Red's own code is licensed **AGPL-3.0-or-later** (see [LICENSE](LICENSE)),
+Chiron's own code is licensed **AGPL-3.0-or-later** (see [LICENSE](LICENSE)),
 not MIT. That choice is driven by this fork specifically, not by upstream
 Odysseus's core Python dependencies, which remain permissive on their own:
 
@@ -192,8 +193,8 @@ Odysseus's core Python dependencies, which remain permissive on their own:
   it. The cloud `az-doc-intel` extra is deliberately **not** installed, keeping extraction fully local.
 
 If those permissive core dependencies were the whole picture, MIT would be a
-viable license for this repo too. It isn't the whole picture: **Odysseus
-Red** (this fork) bundles two AGPL-3.0 services as sidecars —
+viable license for this repo too. It isn't the whole picture: **Chiron**
+(this fork) bundles two AGPL-3.0 services as sidecars —
 **[SearXNG](https://github.com/searxng/searxng)** and
 **[BentoPDF](https://github.com/alam00000/bentopdf)** — both listed in the
 tables above (`docker-compose.yml` and `docker-compose.security.yml`
@@ -202,7 +203,7 @@ Neither is modified, and running a separate container that talks over the
 network doesn't by itself force AGPL onto unrelated code. But given the
 fork's own mission — a self-hosted
 pentest/OSINT platform meant to stay self-hosted, not get wrapped into a
-closed-source hosted service by someone else — licensing Odysseus Red's own
+closed-source hosted service by someone else — licensing Chiron's own
 code as **AGPL-3.0-or-later** matches the strongest copyleft guarantee
 already present in its bundled stack (SearXNG, BentoPDF) and closes the
 network-service loophole that a permissive or non-network copyleft license

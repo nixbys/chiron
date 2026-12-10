@@ -1,5 +1,5 @@
 // ============================================
-// Odysseus UI — Main Application Orchestrator
+// Chiron UI — Main Application Orchestrator
 // ES6 module — entry point, no exports (wires all modules together)
 // ============================================
 import Storage from './js/storage.js';
@@ -32,7 +32,6 @@ import { UI_VIS_DEFAULT_OFF, resolveVisibility } from './js/ui_visibility.js';
 import tasksModule from './js/tasks.js?v=20260723tasksbulkfeedback1';
 import calendarModule from './js/calendar.js';
 import notesModule from './js/notes.js';
-import securityDashboardModule from './js/securityDashboard.js';
 import adminModule from './js/admin.js?v=20260716openrouter3';
 import settingsModule from './js/settings.js?v=20260815approvalsave1';
 // Eagerly bind unified minimize/restore behavior across all tool modals.
@@ -519,7 +518,7 @@ function initializeEventListeners() {
       e.stopPropagation();
       exportMenu.classList.remove('open');
       const meta = sessionModule.getSessions().find(s => s.id === sessionModule.getCurrentSessionId());
-      const sessionName = meta ? meta.name : 'Odysseus Chat';
+      const sessionName = meta ? meta.name : 'Chiron Chat';
       const originalTitle = document.title;
       document.title = sessionName;
       const chatHistory = document.getElementById('chat-history');
@@ -1072,15 +1071,19 @@ function initializeEventListeners() {
     });
   }
 
-  // Security dashboard tool button
+  // Security Hub tool button — a genuinely standalone page (/security,
+  // served by static/security.html), not a modal like every other
+  // sidebar tool. Real navigation, not a SPA route.
   const toolSecurityBtn = el('tool-security-btn');
   if (toolSecurityBtn) {
     toolSecurityBtn.addEventListener('click', () => {
-      if (securityDashboardModule) {
-        securityDashboardModule.isSecurityDashboardOpen()
-          ? securityDashboardModule.closeSecurityDashboard()
-          : securityDashboardModule.openSecurityDashboard();
-      }
+      // Pass the current chat along via ?session_id= so the Security Hub's
+      // Engagements tab can offer "Link current chat to this engagement" --
+      // a real cross-page navigation, not a SPA route, so this is the only
+      // way that page can know which session sent the user here.
+      const sid = window.sessionModule && window.sessionModule.getCurrentSessionId
+        && window.sessionModule.getCurrentSessionId();
+      window.location.href = sid ? `/security?session_id=${encodeURIComponent(sid)}` : '/security';
     });
   }
 
@@ -1234,7 +1237,6 @@ function initializeEventListeners() {
       setTimeout(_goFullscreen, 200);
     },
     '/memory':   () => document.getElementById('tool-memory-btn')?.click(),
-    '/security': () => document.getElementById('tool-security-btn')?.click(),
     '/gallery':  () => document.getElementById('tool-gallery-btn')?.click(),
     '/tasks':    () => document.getElementById('tool-tasks-btn')?.click(),
     '/library':  () => sessionModule && sessionModule.openLibrary && sessionModule.openLibrary(),
@@ -2426,7 +2428,7 @@ function initializeEventListeners() {
 	        textarea.setAttribute('placeholder', 'Swipe to toggle plan');
 	        return;
 	      }
-	      textarea.setAttribute('placeholder', width < PLACEHOLDER_COMPACT_WIDTH ? 'Message...' : 'Message Odysseus...');
+	      textarea.setAttribute('placeholder', width < PLACEHOLDER_COMPACT_WIDTH ? 'Message...' : 'Message Chiron...');
 	    }
 
 	    if (_isMobile && textarea && !textarea._odysseusPlanPlaceholderHint) {

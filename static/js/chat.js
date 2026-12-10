@@ -105,9 +105,9 @@ import { loadPanel } from './panels.js';
 
   function _contextRingColor(pct) {
     const n = Number(pct || 0);
-    if (n >= 85) return 'var(--red, #e06c75)';
+    if (n >= 85) return 'var(--red, #e5484d)';
     if (n >= 70) return '#ff9900';
-    return 'var(--green, #98c379)';
+    return 'var(--green, #22c55e)';
   }
 
   function _contextRingMarkup(pct, { includeLabel = true, labelId = '' } = {}) {
@@ -4645,7 +4645,7 @@ import { loadPanel } from './panels.js';
             if (_box && sessionModule.getCurrentSessionId() === _timeoutSessionId) {
               var _timeoutMsg = document.createElement('div');
               _timeoutMsg.className = 'msg msg-ai';
-              _timeoutMsg.innerHTML = '<div class="role">Odysseus</div><div class="body" style="opacity:0.6;font-style:italic;">Research clarification timed out. Toggle research again to start over.</div>';
+              _timeoutMsg.innerHTML = '<div class="role">Chiron</div><div class="body" style="opacity:0.6;font-style:italic;">Research clarification timed out. Toggle research again to start over.</div>';
               _box.appendChild(_timeoutMsg);
               uiModule.scrollHistory();
             }
