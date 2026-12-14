@@ -10,6 +10,9 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ## [Unreleased]
 
+### Removed
+- release-drafter: it kept an unused `v0.0.1` draft, because 0.x releases are pre-releases and it ignores those. `release.yml` already publishes each release from this file (#20).
+
 ---
 
 ## [0.7.0] — 2026-12-06
