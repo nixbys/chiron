@@ -35,6 +35,15 @@ git grep -n -I -E "(sk-[A-Za-z0-9_-]{20,}|xox[baprs]-|AIza[0-9A-Za-z_-]{20,}|Bea
 
 Only `.env.example`, docs, source, tests, and static assets should be committed. Never commit live `.env` values, `data/` contents, local databases, uploaded files, generated media, logs, backups, auth/session files, API keys, model/provider tokens, password hashes, or personal documents.
 
+## Known Issues
+
+- **orjson 3.13.0** (PYSEC-2026-4403, -4404, -4405, -4406): hash collisions, heap
+  overflows and a use-after-free in `orjson.loads()`/`dumps()`. Chiron doesn't call
+  orjson; `chromadb-client` does when it stores documents, so these can't be ruled out
+  as unreachable. Every release from 2.0.10 on is affected, none is fixed, and the
+  maintainer hasn't responded to the disclosure. CI ignores these IDs until 2027-01-31.
+  The planned fix is Trail of Bits' patched fork, `meteorjson`, in place of orjson.
+
 ## Reporting
 
 Please report vulnerabilities privately via GitHub security advisories if available, or by opening a minimal issue that does not disclose exploit details.
