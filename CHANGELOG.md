@@ -10,6 +10,10 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ## [Unreleased]
 
+---
+
+## [0.7.1] - 2026-12-20
+
 ### Security
 - Audit log: each call's command arguments and details are encrypted at rest in `data/audit.db`, like the raw tool output. Rows written before keep working; the hash chain covers the stored values. If encryption is unavailable the two values are left out rather than stored in clear (#24).
 
