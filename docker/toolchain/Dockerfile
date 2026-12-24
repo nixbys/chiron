@@ -3,7 +3,7 @@
 #   docker pull kalilinux/kali-rolling:latest
 #   docker inspect kalilinux/kali-rolling:latest --format '{{index .RepoDigests 0}}'
 # Then replace `latest` below with `kalilinux/kali-rolling@sha256:<digest>`.
-FROM docker.io/kalilinux/kali-rolling:latest
+FROM docker.io/kalilinux/kali-rolling@sha256:cfd1eff8ffa42665ba7f0d3aa34669f9d9e76cecddc8b01ab0c1117c8f6c6a30
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -39,15 +39,12 @@ RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
 
 # ── Python-based tools ──────────────────────────────────────────────────────────
 # --break-system-packages: Kali Rolling enforces PEP 668; safe inside a container.
-RUN pip3 install --no-cache-dir --break-system-packages \
-    shodan \
-    censys \
-    requests \
-    dnspython \
-    python-whois \
-    hashid \
-    sherlock-project \
-    yara-python
+# Hashed lock (requirements.txt, from requirements.in) so a tampered package fails the build.
+COPY requirements.txt /tmp/toolchain-requirements.txt
+# --ignore-installed: pip cannot remove apt-installed copies (no RECORD file).
+RUN pip3 install --no-cache-dir --break-system-packages --require-hashes --ignore-installed \
+    -r /tmp/toolchain-requirements.txt \
+    && rm /tmp/toolchain-requirements.txt
 
 # ── Go-based security tools (ProjectDiscovery suite + Amass) ──────────────────
 # Each tool is installed independently with retries. A single download failure

@@ -31,9 +31,8 @@ on:
     tags:
       - 'v[0-9]*'
 
-# contents:write is required to create a GitHub Release.
-permissions:
-  contents: write
+# No job inherits write access; create-release asks for contents:write itself.
+permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}

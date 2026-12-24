@@ -1,0 +1,10 @@
+# Python tools for the toolchain image. Lock with:
+#   uv pip compile --universal --generate-hashes docker/toolchain/requirements.in -o docker/toolchain/requirements.txt
+shodan
+censys
+requests
+dnspython
+python-whois
+hashid
+sherlock-project
+yara-python

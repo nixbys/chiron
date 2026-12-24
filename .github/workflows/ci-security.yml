@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
-      - run: pip install bandit[toml]
+      - run: pip install --require-hashes -r .github/requirements-ci.txt
       - run: |
           bandit -r \
             mcp_servers/common.py \
@@ -111,7 +111,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
-      - run: pip install pip-audit
+      - run: pip install --require-hashes -r .github/requirements-ci.txt
       - name: Audit dependencies from requirements.txt
         # Accepted, with no fixed release yet (SECURITY.md, Known Issues), until a fix
         # ships or 2027-01-31: orjson 3.13.0 (PYSEC-2026-4403..4406) and pillow 13.0.0
@@ -169,10 +169,19 @@ jobs:
           persist-credentials: false
       - name: Rebuild toolchain image for scanning
         run: docker build -t odysseus-toolchain:ci ./docker/toolchain/
-      - name: Install trivy
+      # Pinned version + checksum, as in secret-scan.yml. Bump both together;
+      # the checksum comes from trivy_<version>_checksums.txt on the release.
+      - name: Install trivy (pinned, checksum-verified)
+        env:
+          TRIVY_VERSION: 0.77.0
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
         run: |
-          curl -fsSL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
-            | sh -s -- -b /usr/local/bin latest
+          set -euo pipefail
+          TARBALL="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "${TARBALL}" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${TARBALL}"
+          echo "${TRIVY_SHA256}  ${TARBALL}" | sha256sum -c -
+          sudo tar -xzf "${TARBALL}" -C /usr/local/bin trivy
       - name: Scan image with trivy
         # exit-code 0 so unfixed HIGH vulns do not block CI — this report is
         # informational (uploaded as an artifact below); the separate step
@@ -268,7 +277,7 @@ jobs:
           python-version: "3.11"
       - name: Validate skill YAML files
         run: |
-          pip install pyyaml --quiet
+          pip install --quiet --require-hashes -r .github/requirements-ci.txt
           python - <<'EOF'
           import sys, pathlib, yaml
           errors = []

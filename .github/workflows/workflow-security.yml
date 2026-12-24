@@ -76,5 +76,5 @@ jobs:
       - name: Run zizmor
         run: |
           set -euo pipefail
-          pip install zizmor==1.25.2
+          pip install --require-hashes -r .github/requirements-ci.txt
           zizmor --offline --min-severity=low .github/workflows/

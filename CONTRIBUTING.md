@@ -158,6 +158,10 @@ pip install -r requirements.txt pytest pytest-asyncio bandit
 pytest tests/mcp_servers/ -v
 ```
 
+### Changing Python dependencies
+
+The Docker images and CI install from hashed lock files, so a package that changes on PyPI fails the build instead of installing. After editing `requirements.txt`, `requirements-optional.txt`, `docker/requirements-image.txt`, `docker/toolchain/requirements.in` or `.github/requirements-ci.in`, regenerate the matching lock with the `uv pip compile` command at the top of that lock file (`requirements-lock.txt`, `requirements-optional-lock.txt`, `docker/toolchain/requirements.txt`, `.github/requirements-ci.txt`) and commit both files together.
+
 ### Adding a New MCP Server
 
 See [`docs/develop-mcp-servers.md`](docs/develop-mcp-servers.md) for the full guide including the minimal template, error format, input validation, security checklist, and testing patterns.

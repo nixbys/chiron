@@ -1,0 +1,3 @@
+# Image-only Python packages, locked into requirements-lock.txt with requirements.txt.
+# python-magic needs the libmagic1 system library installed in the Dockerfile.
+python-magic==0.4.27
