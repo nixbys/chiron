@@ -497,6 +497,12 @@ Pre-built agent workflows in [`skills/`](skills/):
 |-------|-------------|
 | [`malware_analysis/file_triage`](skills/malware_analysis/file_triage.yaml) | Static file triage: hashes, strings, YARA, exiftool |
 
+**Privacy**
+
+| Skill | Description |
+|-------|-------------|
+| [`techlore__spa-checkup`](skills/techlore__spa-checkup/SKILL.md) | Judge whether a privacy or security tool suits the user, from their SPA Quiz answers. By [Techlore](https://tools.techlore.tech/checkup/), CC0 |
+
 **Reporting**
 
 | Skill | Description |
