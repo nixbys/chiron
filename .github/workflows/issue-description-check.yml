@@ -11,7 +11,7 @@ jobs:
   check:
     name: Check issue description
     runs-on: ubuntu-latest
-    # Skip bots (Dependabot, release-drafter, etc.)
+    # Skip bots (Dependabot, etc.)
     if: ${{ github.event.issue.user.type != 'Bot' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

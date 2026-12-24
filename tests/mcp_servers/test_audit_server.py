@@ -466,3 +466,32 @@ async def test_audit_verify_tool_empty_db(tmp_data_dir):
     mod, _ = tmp_data_dir
     results = await mod.call_tool("audit_verify", {})
     assert "nothing to verify" in results[0].text.lower()
+
+
+def test_args_and_detail_are_encrypted_at_rest(tmp_data_dir):
+    mod, common_mod = tmp_data_dir
+    marker = "s3cret-token-marker"
+    common_mod._log_invocation("hydra", ["hydra", "-p", marker, "10.0.0.5"], "container", 5, "error", detail=f"failed with {marker}")
+    db = Path(common_mod._AUDIT_DB_PATH)
+    on_disk = b"".join(p.read_bytes() for p in db.parent.glob(db.name + "*"))
+    assert marker.encode() not in on_disk
+    row = mod._list_invocations()[0]
+    assert row["args"] == ["hydra", "-p", marker, "10.0.0.5"]
+    assert row["detail"] == f"failed with {marker}"
+
+
+def test_rows_from_before_encryption_still_read(tmp_data_dir):
+    mod, common_mod = tmp_data_dir
+    _seed(common_mod, args=["nmap", "10.0.0.9"])
+    common_mod._log_invocation("nmap", ["nmap", "10.0.0.7"], "container", 1, "ok")
+    rows = mod._list_invocations()
+    assert {str(r["args"]) for r in rows} == {str(["nmap", "10.0.0.9"]), str(["nmap", "10.0.0.7"])}
+
+
+def test_verify_chain_clean_over_encrypted_rows(tmp_data_dir):
+    mod, common_mod = tmp_data_dir
+    for i in range(3):
+        common_mod._log_invocation("nmap", ["nmap", f"10.0.0.{i}"], "container", 1, "ok", detail="d")
+    v = mod._verify_chain()
+    assert v["intact"] is True
+

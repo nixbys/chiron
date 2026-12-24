@@ -113,12 +113,22 @@ jobs:
           python-version: "3.11"
       - run: pip install pip-audit
       - name: Audit dependencies from requirements.txt
+        # Accepted, with no fixed release yet (SECURITY.md, Known Issues), until a fix
+        # ships or 2027-01-31: orjson 3.13.0 (PYSEC-2026-4403..4406) and pillow 13.0.0
+        # (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9, ImageMath only, which Chiron never
+        # calls). The second run prints the table and sets the result.
         run: |
+          ignores=(
+            --ignore-vuln GHSA-r9dh-wcxw-q64v
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+            --ignore-vuln CVE-2026-137940 --ignore-vuln GHSA-rr9w-vmjp-9cg9
+          )
           pip-audit -r requirements.txt \
             --output pip-audit-report.json \
             --format json \
-            --ignore-vuln GHSA-r9dh-wcxw-q64v \
-            2>/dev/null || pip-audit -r requirements.txt
+            "${ignores[@]}" \
+            2>/dev/null || pip-audit -r requirements.txt "${ignores[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
