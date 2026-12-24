@@ -7,7 +7,7 @@
 //   - Other static assets (images/fonts/libs): cache-first with bg refresh.
 //   - API / non-GET: never cached.
 // Bump CACHE_NAME whenever the precache list or SW logic changes.
-const CACHE_NAME = 'odysseus-v380-shared-config-image-editor-lazy-katex-mermaid';
+const CACHE_NAME = 'odysseus-v381-canvas-readback-check';
 
 // KaTeX resolves these from its own stylesheet, so caching the CSS without them
 // gives offline math fallback glyphs instead of proper typesetting.
@@ -116,6 +116,7 @@ const PANEL_PRECACHE = [
   '/static/js/editor/build/transform-popup.js',
   '/static/js/editor/canvas-coords.js',
   '/static/js/editor/canvas-events.js',
+  '/static/js/editor/canvas-readback.js',
   '/static/js/editor/canvas-transforms.js',
   '/static/js/editor/checkerboard.js',
   '/static/js/editor/clipboard-and-drop.js',
