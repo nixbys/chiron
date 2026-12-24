@@ -56,6 +56,8 @@ Everything runs locally. No telemetry. All tool execution stays on your own infr
 
 ## Quick Start
 
+> **Recommended: run inside a VM.** The agent reads untrusted content and drives active tools, so run the whole stack inside a dedicated virtual machine rather than on your daily-use machine, with models, `.env` and `data/` kept inside it. A plain host install is fine for development and passive-only use. Why and how: [ADR 010](docs/adr/010-vm-isolation.md).
+
 **Prerequisites:** Docker + docker compose (or Podman + podman-compose), git.
 
 ```bash
@@ -432,7 +434,7 @@ Backs the `host_monitor` scheduled-task action (`src/builtin_actions.py`): on a 
 | `audit_list` | List recent toolchain invocations (what ran, against what, when, how it turned out), filterable by binary or outcome |
 | `audit_stats` | Summarize invocation counts by binary and by outcome over a trailing window (default 24h) |
 
-Findings persistence (`findings_server`) covers *results*; this covers *actions*. Every single `exec_in_toolchain()` call — the one chokepoint every red-team MCP server's tool calls pass through — is logged automatically by `mcp_servers/common.py` itself: binary, arguments, exec mode, duration, and outcome (`ok`/`error`/`timeout`/`rate_limited`). This server is the read side; nothing needs to call it to make logging happen. Same shared WAL-mode SQLite file (`$ODYSSEUS_DATA_DIR/audit.db`) also backs rate limiting — see below.
+Findings persistence (`findings_server`) covers *results*; this covers *actions*. Every single `exec_in_toolchain()` call — the one chokepoint every red-team MCP server's tool calls pass through — is logged automatically by `mcp_servers/common.py` itself: binary, arguments, exec mode, duration, and outcome (`ok`/`error`/`timeout`/`rate_limited`). Arguments and error details are encrypted at rest with the app key; binary, mode, outcome and timestamps stay readable so the trail can be filtered without it. This server is the read side; nothing needs to call it to make logging happen. Same shared WAL-mode SQLite file (`$ODYSSEUS_DATA_DIR/audit.db`) also backs rate limiting — see below.
 
 **Rate limiting**: also enforced inside `exec_in_toolchain()`, using this same audit table as its own source of truth (a true cross-process limit, since every MCP server is a separate subprocess — an in-memory counter would only ever throttle one server's own calls). `TOOLCHAIN_RATE_LIMIT` caps invocations of any one binary per `TOOLCHAIN_RATE_LIMIT_WINDOW` seconds (defaults: 20 per 60s); `TOOLCHAIN_RATE_LIMIT_<BINARY>` overrides the cap for one binary specifically, same override shape as `TOOLCHAIN_EXEC_MODE_<BINARY>`. Set `TOOLCHAIN_RATE_LIMIT_WINDOW=0` to disable entirely. A rejected call returns `[error:rate_limited]` immediately (never reaches the toolchain) and is itself logged with that outcome, so it shows up in the Audit Log tab too.
 

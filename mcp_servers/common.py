@@ -215,6 +215,33 @@ def _compute_row_hash(
     return hmac_hex(canonical)
 
 
+def _seal(text: str) -> str:
+    """Encrypt one audit column (secret_storage's `enc:` convention). Command
+    arguments and details can carry secrets, so if encryption fails the value
+    is left out rather than stored in clear; the row itself is still written,
+    so the audit trail keeps every call."""
+    if not text:
+        return text
+    try:
+        from src.secret_storage import encrypt
+        return encrypt(text)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Audit column left out, encryption unavailable: %s", type(exc).__name__)
+        return "[left out: encryption unavailable]"
+
+
+def _unseal(value: str | None) -> str | None:
+    """Read back a column written by _seal(). Rows from before encryption are
+    plain text and pass through (secret_storage.decrypt does that)."""
+    if not value:
+        return value
+    try:
+        from src.secret_storage import decrypt
+        return decrypt(value)
+    except Exception:  # noqa: BLE001
+        return value
+
+
 def _log_invocation(
     binary: str,
     args: list[str],
@@ -229,9 +256,11 @@ def _log_invocation(
     scan, so any failure here is swallowed (and reported to the module
     logger, not raised)."""
     try:
-        args_json = json.dumps(args)[:_MAX_LOGGED_ARG_LEN]
+        # Encrypted at rest like the raw logs; row_hash below covers the stored
+        # (encrypted) values, so _verify_chain() checks exactly what is on disk.
+        args_json = _seal(json.dumps(args)[:_MAX_LOGGED_ARG_LEN])
         ts = time.time()
-        detail = detail[:500]
+        detail = _seal(detail[:500])
         conn = _get_audit_db()
         try:
             # SELECT (previous row's hash) + INSERT wrapped in one

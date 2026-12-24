@@ -12,6 +12,16 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ---
 
+## [0.7.1] - 2026-12-20
+
+### Security
+- Audit log: each call's command arguments and details are encrypted at rest in `data/audit.db`, like the raw tool output. Rows written before keep working; the hash chain covers the stored values. If encryption is unavailable the two values are left out rather than stored in clear (#24).
+
+### Removed
+- release-drafter: it kept an unused `v0.0.1` draft, because 0.x releases are pre-releases and it ignores those. `release.yml` already publishes each release from this file (#20).
+
+---
+
 ## [0.7.0] — 2026-12-06
 
 ### Added

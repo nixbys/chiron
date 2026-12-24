@@ -120,7 +120,7 @@ def test_exec_in_toolchain_logs_successful_invocation(audit_env):
     assert row is not None
     assert row["outcome"] == "ok"
     assert row["mode"] == "container"
-    assert "10.0.0.5" in row["args"]
+    assert "10.0.0.5" in audit_env._unseal(row["args"])
     assert row["duration_ms"] is not None
 
 
@@ -131,7 +131,7 @@ def test_exec_in_toolchain_logs_error_outcome(audit_env):
     row = conn.execute("SELECT * FROM tool_invocations WHERE binary='nikto'").fetchone()
     conn.close()
     assert row["outcome"] == "error"
-    assert "connection refused" in row["detail"]
+    assert "connection refused" in audit_env._unseal(row["detail"])
 
 
 def test_exec_in_toolchain_logs_timeout_outcome(audit_env):
@@ -418,7 +418,7 @@ def test_check_scope_block_is_audit_logged(audit_env, tmp_path):
     conn.close()
     assert row is not None
     assert row["engagement_id"] == "eng-1"
-    assert "8.8.8.8" in row["args"]
+    assert "8.8.8.8" in audit_env._unseal(row["args"])
 
 
 def test_check_scope_override_bypasses_block_and_is_flagged_not_silent(audit_env, tmp_path):
@@ -432,7 +432,7 @@ def test_check_scope_override_bypasses_block_and_is_flagged_not_silent(audit_env
     conn.close()
     assert row is not None
     assert row["engagement_id"] == "eng-1"
-    assert "client approved expansion" in row["detail"]
+    assert "client approved expansion" in audit_env._unseal(row["detail"])
 
 
 def test_check_scope_fails_open_on_db_error(audit_env, monkeypatch):
@@ -573,4 +573,4 @@ def test_check_scope_temporal_override_is_flagged(audit_env, tmp_path, monkeypat
     row = conn.execute("SELECT * FROM tool_invocations WHERE outcome='scope_override'").fetchone()
     conn.close()
     assert row is not None
-    assert "off-hours" in row["detail"]
+    assert "off-hours" in audit_env._unseal(row["detail"])

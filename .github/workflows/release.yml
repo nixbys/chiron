@@ -4,7 +4,8 @@ name: Release
 # Creates an immutable GitHub Release with the corresponding CHANGELOG section.
 #
 # Release process:
-#   0. Prerequisite, not optional: 0 open issues, 0 open PRs, 0 open
+#   0. Prerequisite, not optional: 0 open issues planned for this release
+#      (later work stays open for its own release), 0 open PRs, 0 open
 #      Dependabot/code-scanning/secret-scanning alerts, and no stale/
 #      unnecessary branches on dev -- and README.md, other docs, and
 #      inline code comments verified current against the actual code
