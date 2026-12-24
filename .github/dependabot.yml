@@ -12,7 +12,7 @@ version: 2
 updates:
   # Python dependencies (requirements.txt + requirements-optional.txt).
   - package-ecosystem: pip
-    directory: "/"
+    directories: ["/", "/.github", "/docker/toolchain"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -68,9 +68,9 @@ updates:
       actions:
         patterns: ["*"]
 
-  # The Docker base image in the Dockerfile.
+  # The pinned base-image digests in Dockerfile and docker/toolchain/Dockerfile.
   - package-ecosystem: docker
-    directory: "/"
+    directories: ["/", "/docker/toolchain"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

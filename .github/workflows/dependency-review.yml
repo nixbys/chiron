@@ -67,7 +67,7 @@ jobs:
       - name: Run pip-audit on requirements
         run: |
           set -euo pipefail
-          pip install pip-audit==2.10.0
+          pip install --require-hashes -r .github/requirements-ci.txt
           pip-audit -r requirements.txt -r requirements-optional.txt --strict \
             --ignore-vuln PYSEC-2026-2447 \
             --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \

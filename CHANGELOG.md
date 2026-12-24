@@ -10,6 +10,10 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ## [Unreleased]
 
+### Security
+- Supply chain: both base images are pinned by digest, and Dependabot keeps the digests current. The Docker images and CI tools install from hashed lock files with `--require-hashes`. Trivy is downloaded at a pinned version and checked against its SHA-256. No workflow grants write access at the top level, so each job holds only the permissions it declares (#23).
+- `mcp` now requires 1.28.1 or later, which clears PYSEC-2026-1616, -1617, -1618, -3482 and -3483 (#23).
+
 ---
 
 ## [0.7.1] - 2026-12-20

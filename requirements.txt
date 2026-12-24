@@ -39,7 +39,7 @@ python-dateutil
 caldav
 cryptography
 bcrypt
-mcp<2.0.0  # mcp 2.0.0 replaced the low-level Server's @server.list_tools()/
+mcp>=1.28.1,<2.0.0  # mcp 2.0.0 replaced the low-level Server's @server.list_tools()/
            # @server.call_tool() decorator API with constructor-passed
            # on_list_tools/on_call_tool callables; all 18 files in
            # mcp_servers/ still use the pre-2.0 decorator pattern. Pinned
