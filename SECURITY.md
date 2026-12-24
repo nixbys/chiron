@@ -43,6 +43,11 @@ Only `.env.example`, docs, source, tests, and static assets should be committed.
   as unreachable. Every release from 2.0.10 on is affected, none is fixed, and the
   maintainer hasn't responded to the disclosure. CI ignores these IDs until 2027-01-31.
   The planned fix is Trail of Bits' patched fork, `meteorjson`, in place of orjson.
+- **pillow 13.0.0** (CVE-2026-137940, GHSA-rr9w-vmjp-9cg9): integer division and modulo
+  in `ImageMath` can crash the process. Chiron's gallery and launcher open, resize and
+  rotate images but never call `ImageMath` (checked 2026-12-23), so uploaded images
+  can't reach it. No fixed release exists; CI ignores these IDs until Dependabot
+  brings a fixed pillow or 2027-01-31, whichever comes first.
 
 ## Reporting
 
