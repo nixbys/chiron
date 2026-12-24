@@ -49,7 +49,8 @@ jobs:
           # Chiron's code never imports it. These are the GHSA IDs of the PYSEC
           # entries pip-audit already ignores in ci-security.yml; review by
           # 2027-01-31 or when orjson ships a fix, whichever comes first.
-          allow-ghsas: GHSA-x24x-6cph-g679, GHSA-gxwc-9pfr-x84p, GHSA-8w9h-qcf8-jg86, GHSA-xx49-6mph-j9xm
+          # pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9) is ImageMath only, which Chiron never calls; same date.
+          allow-ghsas: GHSA-x24x-6cph-g679, GHSA-gxwc-9pfr-x84p, GHSA-8w9h-qcf8-jg86, GHSA-xx49-6mph-j9xm, GHSA-rr9w-vmjp-9cg9
 
   pip-audit:
     name: pip-audit (advisory)
