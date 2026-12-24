@@ -41,7 +41,8 @@ RUN apt-get update -q && apt-get install -y -q --no-install-recommends \
 # --break-system-packages: Kali Rolling enforces PEP 668; safe inside a container.
 # Hashed lock (requirements.txt, from requirements.in) so a tampered package fails the build.
 COPY requirements.txt /tmp/toolchain-requirements.txt
-RUN pip3 install --no-cache-dir --break-system-packages --require-hashes \
+# --ignore-installed: pip cannot remove apt-installed copies (no RECORD file).
+RUN pip3 install --no-cache-dir --break-system-packages --require-hashes --ignore-installed \
     -r /tmp/toolchain-requirements.txt \
     && rm /tmp/toolchain-requirements.txt
 
