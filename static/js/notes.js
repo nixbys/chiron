@@ -506,8 +506,11 @@ function _attrEsc(s) {
 function _safeImgSrc(s) {
   const v = (s || '').trim();
   if (!v) return '';
+  if (v.startsWith('//')) return '';
   if (v.startsWith('/') || v.startsWith('./') || v.startsWith('../')) return v;
-  if (/^https?:\/\//i.test(v) || /^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(v)) return v;
+  if (/^data:image\/(?:png|jpe?g|gif|webp);base64,/i.test(v)) return v;
+  // Off-site images are not loaded (#30); same-origin absolute URLs are fine
+  try { if (new URL(v).origin === window.location.origin) return v; } catch (_) {}
   return '';
 }
 
