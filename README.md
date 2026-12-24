@@ -504,6 +504,7 @@ Pre-built agent workflows in [`skills/`](skills/):
 | Skill | Description |
 |-------|-------------|
 | [`techlore__spa-checkup`](skills/techlore__spa-checkup/SKILL.md) | Judge whether a privacy or security tool suits the user, from their SPA Quiz answers. By [Techlore](https://tools.techlore.tech/checkup/), CC0 |
+| [`nixbys__spidergraph-guide`](skills/nixbys__spidergraph-guide/SKILL.md) | Walk through the [Spidergraph](https://nixbys.github.io/spidergraph/) playbook: threat-model questions, a suggested tier and three domains, then one domain at a time. Reads the published Playbook with `web_fetch`; answers stay in the chat |
 
 **Reporting**
 
