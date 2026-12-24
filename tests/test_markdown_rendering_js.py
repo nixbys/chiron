@@ -300,3 +300,18 @@ def test_dotted_python_import_paths_are_not_autolinked(node_available):
     assert 'href="https://imblearn.com' not in html
     assert 'href="https://sklearn.me' not in html
     assert 'href="https://example.com/docs"' in html
+
+
+def test_external_markdown_image_renders_as_link_not_img(node_available):
+    html = _run_markdown_case("See ![chart](https://attacker.example/p.png?d=secret) here")
+
+    assert "<img" not in html
+    assert 'href="https://attacker.example/p.png?d=secret"' in html
+    assert "[image: attacker.example]" in html
+    assert 'rel="noopener noreferrer"' in html
+
+
+def test_same_origin_markdown_image_still_renders_inline(node_available):
+    html = _run_markdown_case("![gen](/api/images/abc.png)")
+
+    assert '<img src="http://localhost/api/images/abc.png"' in html
