@@ -56,6 +56,8 @@ Everything runs locally. No telemetry. All tool execution stays on your own infr
 
 ## Quick Start
 
+> **Recommended: run inside a VM.** The agent reads untrusted content and drives active tools, so run the whole stack inside a dedicated virtual machine rather than on your daily-use machine, with models, `.env` and `data/` kept inside it. A plain host install is fine for development and passive-only use. Why and how: [ADR 010](docs/adr/010-vm-isolation.md).
+
 **Prerequisites:** Docker + docker compose (or Podman + podman-compose), git.
 
 ```bash
