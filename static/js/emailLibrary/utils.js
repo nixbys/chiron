@@ -67,6 +67,13 @@ function _isDangerousUrl(value) {
   return compact.startsWith('javascript:') || compact.startsWith('vbscript:') || compact.startsWith('data:');
 }
 
+// An absolute or protocol-relative http(s) URL on another origin
+function _isRemoteUrl(value) {
+  const v = String(value || '').trim();
+  if (!/^(?:https?:)?\/\//i.test(v)) return false;
+  try { return new URL(v, window.location.origin).origin !== window.location.origin; } catch (_) { return true; }
+}
+
 function _isDangerousSrcset(value) {
   return String(value || '').split(',').some(candidate => _isDangerousUrl(candidate));
 }
@@ -201,6 +208,17 @@ function _sanitizeHtmlOnce(html) {
         continue;
       }
     }
+    if (el.tagName === 'IMG' && _isRemoteUrl(el.getAttribute('src'))) {
+      const w = parseInt(el.getAttribute('width') || '0', 10), h = parseInt(el.getAttribute('height') || '0', 10);
+      if ((w && w <= 2) || (h && h <= 2)) { el.remove(); return; }
+      const a = doc.createElement('a');
+      a.href = new URL(el.getAttribute('src'), window.location.origin).href;
+      a.textContent = `[image: ${new URL(a.href).host}${el.getAttribute('alt') ? ': ' + el.getAttribute('alt') : ''}]`;
+      el.replaceWith(a);
+      return;
+    }
+    if (el.hasAttribute('srcset') && el.getAttribute('srcset').split(',').some(c => _isRemoteUrl(c.trim().split(/\s+/)[0]))) el.removeAttribute('srcset');
+    if (_isRemoteUrl(el.getAttribute('background'))) el.removeAttribute('background');
     el.removeAttribute('color');
     const bgcolor = el.getAttribute('bgcolor');
     el.removeAttribute('bgcolor');

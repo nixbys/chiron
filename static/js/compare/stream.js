@@ -1,7 +1,7 @@
 // compare/stream.js — SSE streaming to panes
 import state from './state.js';
 import { addFinishBadge } from './vote.js';
-import { getModelCost, renderAskUserCard, safeDisplayImageSrc } from '../chatRenderer.js?v=20260819approvalcontrol1';
+import { getModelCost, renderAskUserCard, safeDisplayImageSrc, offsiteImageLink } from '../chatRenderer.js?v=20260819approvalcontrol1';
 import markdownModule from '../markdown.js';
 import spinnerModule from '../spinner.js';
 import uiModule from '../ui.js';
@@ -560,7 +560,9 @@ async function streamToPane(paneIdx, sessionId, message, aiMsgEl, opts) {
               const safeImageUrl = safeDisplayImageSrc(json.image_url);
               aiBody.innerHTML = '';
               if (!safeImageUrl) {
-                aiBody.textContent = '[Image unavailable]';
+                const link = offsiteImageLink(json.image_url);
+                if (link) aiBody.appendChild(link);
+                else aiBody.textContent = '[Image unavailable]';
               } else {
                 const img = document.createElement('img');
                 img.className = 'compare-gen-image';
