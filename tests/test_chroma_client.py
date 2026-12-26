@@ -50,3 +50,29 @@ def test_get_chroma_client_does_not_cache_when_unreachable(monkeypatch):
     # A failed connection must leave the singleton unset so a later call
     # (once ChromaDB is up) can succeed.
     assert cc._client is None
+
+
+def test_chromadb_uses_the_standard_json_module():
+    pytest.importorskip("chromadb")
+    import sys
+
+    cc._import_chromadb()
+    from chromadb.api import base_http_client, fastapi
+
+    assert fastapi.orjson.dumps is cc._json_dumps
+    assert base_http_client.json.loads is cc.json.loads
+    # The stand-in must not leak to other packages.
+    assert getattr(sys.modules.get("orjson"), "dumps", None) is not cc._json_dumps
+
+
+def test_json_dumps_handles_numpy_and_unicode():
+    np = pytest.importorskip("numpy")
+    data = {"embeddings": [np.array([0.5, 1.0], dtype="float32")], "n": np.int64(3), "documents": ["é \n\""]}
+    assert cc.json.loads(cc._json_dumps(data)) == {"embeddings": [[0.5, 1.0]], "n": 3, "documents": ["é \n\""]}
+
+
+def test_image_lock_does_not_install_orjson():
+    from pathlib import Path
+
+    lock = (Path(__file__).resolve().parent.parent / "requirements-lock.txt").read_text(encoding="utf-8")
+    assert "\norjson==" not in lock

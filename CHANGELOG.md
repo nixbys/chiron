@@ -14,6 +14,7 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 - Supply chain: both base images are pinned by digest, and Dependabot keeps the digests current. The Docker images and CI tools install from hashed lock files with `--require-hashes`. Trivy is downloaded at a pinned version and checked against its SHA-256. No workflow grants write access at the top level, so each job holds only the permissions it declares (#23).
 - `mcp` now requires 1.28.1 or later, which clears PYSEC-2026-1616, -1617, -1618, -3482 and -3483 (#23).
 - CI tools: pip-audit 2.10.1 (no longer crashes on an OSV record without version ranges) and zizmor 1.33.1, with the hashed lock regenerated. zizmor 1.33.1 reports no findings on the workflows.
+- `orjson` is no longer installed. Every release has an unfixed heap overflow (GHSA-x24x-6cph-g679) and three related flaws, and chromadb-client passed document text through it. `src/chroma_client.py` now gives that client Python's own `json` module, also on native installs where pip still pulls `orjson` in.
 
 ### Fixed
 - OpenSearch starts with the default settings. Its demo setup rejected the default password and the container restarted forever, so findings were not saved (#45).
