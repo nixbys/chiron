@@ -83,7 +83,7 @@ Native installs, GPU notes, Windows/macOS instructions, and HTTPS are covered in
 
 ## Architecture
 
-Chiron is the upstream Odysseus core — chat, agents, memory, research, documents — **unmodified**, with 22 security MCP servers layered on top and wired to a handful of sidecar services. Everything below the core is additive: it lives in `mcp_servers/`, `docker/toolchain/`, and `docker-compose.security.yml`, and attaches to the same container network without touching a single upstream file.
+Chiron is the upstream Odysseus core — chat, agents, memory, research, documents — with a few small fixes, mostly for security, and 22 security MCP servers layered on top and wired to a handful of sidecar services. The security tooling is additive: it lives in `mcp_servers/`, `docker/toolchain/`, and `docker-compose.security.yml`, and attaches to the same container network.
 
 The 22 servers split along the offense/defense line from [ADR 007](docs/adr/007-security-detection-lifecycle.md) — **Red** (runs tools against a target), **Blue** (persists, correlates, and watches for drift), and one **Utility** server that's neither:
 
@@ -611,7 +611,7 @@ chiron/
     └── mcp_servers/             # Unit tests (all outbound HTTP/subprocess mocked)
 ```
 
-Everything under `mcp_servers/`, `skills/`, `modules/`, `docker/toolchain/`, and `docs/adr/` is specific to this fork. All other files are upstream Odysseus — kept unmodified to simplify future upstream merges.
+Everything under `mcp_servers/`, `skills/`, `modules/`, `docker/toolchain/`, and `docs/adr/` is specific to this fork. Most other files are upstream Odysseus; changes to them are kept small to simplify future upstream merges.
 
 ---
 
