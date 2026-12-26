@@ -53,9 +53,8 @@ def _import_chromadb():
 
     chromadb-client sends document text, which can come from untrusted pages,
     through orjson. Every current orjson release has an unfixed heap overflow
-    there (GHSA-x24x-6cph-g679), so the image does not install it. The modules
-    that use it are imported here, while the stand-in is active, so nothing
-    else in the process sees the stand-in.
+    there (GHSA-x24x-6cph-g679), so the image does not install it. The stand-in
+    is only registered during the import, so nothing else in the process sees it.
     """
     stand_in = types.ModuleType("orjson")
     stand_in.OPT_SERIALIZE_NUMPY = 0
@@ -67,14 +66,18 @@ def _import_chromadb():
     sys.modules["orjson"] = stand_in
     try:
         import chromadb
-        import chromadb.api.async_fastapi  # noqa: F401
-        import chromadb.api.base_http_client  # noqa: F401
-        import chromadb.api.fastapi  # noqa: F401
+        from chromadb.api import async_fastapi, base_http_client, fastapi
     finally:
         if original is None:
             del sys.modules["orjson"]
         else:
             sys.modules["orjson"] = original
+
+    # Set it directly too: if chromadb was imported earlier, its modules hold
+    # the real orjson.
+    async_fastapi.orjson = stand_in
+    fastapi.orjson = stand_in
+    base_http_client.json = stand_in
     return chromadb
 
 

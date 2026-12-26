@@ -57,9 +57,10 @@ def test_chromadb_uses_the_standard_json_module():
     import sys
 
     cc._import_chromadb()
-    from chromadb.api import base_http_client, fastapi
+    from chromadb.api import async_fastapi, base_http_client, fastapi
 
     assert fastapi.orjson.dumps is cc._json_dumps
+    assert async_fastapi.orjson.dumps is cc._json_dumps
     assert base_http_client.json.loads is cc.json.loads
     # The stand-in must not leak to other packages.
     assert getattr(sys.modules.get("orjson"), "dumps", None) is not cc._json_dumps
