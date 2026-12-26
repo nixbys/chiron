@@ -73,6 +73,17 @@ jobs:
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check the tag against CHIRON_VERSION
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # A prerelease (0.9.0-rc.1) is built from the version it leads to (0.9.0).
+          declared="$(sed -n 's/^CHIRON_VERSION = "\(.*\)"$/\1/p' src/constants.py)"
+          if [ "$declared" != "${VERSION%%-*}" ]; then
+            echo "::error::Tag v$VERSION doesn't match CHIRON_VERSION=$declared in src/constants.py"
+            exit 1
+          fi
+
       - name: Extract CHANGELOG section
         id: notes
         run: |
@@ -110,8 +121,12 @@ jobs:
                       f"{unreleased}"
                   )
 
-          # 3. Nothing found either way -- generic fallback so the release still
-          #    gets created with *something*, rather than failing the workflow.
+          # 3. A final release without its own section stops here: publishing
+          #    placeholder notes would hide a wrong tag or a forgotten changelog.
+          if notes is None and not is_prerelease_tag:
+              raise SystemExit(f"::error::CHANGELOG.md has no '## [{version}]' section")
+
+          # 4. A prerelease with nothing under [Unreleased] gets generic notes.
           if notes is None:
               notes = (
                   f"Release v{version} of Chiron — the security overlay fork of Odysseus.\n\n"
