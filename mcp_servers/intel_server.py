@@ -243,7 +243,9 @@ def _nvd_format(data: dict, limit: int = 10) -> str:
             if entries := metrics.get(key, []):
                 score = entries[0].get("cvssData", {}).get("baseScore", "?")
                 break
-        lines.append(f"{cve_id}  CVSS:{score}  {desc[:120]}")
+        # NVD carries CISA's Known Exploited Vulnerabilities date
+        kev = f"  KNOWN EXPLOITED (CISA, {cve['cisaExploitAdd']})" if cve.get("cisaExploitAdd") else ""
+        lines.append(f"{cve_id}  CVSS:{score}{kev}  {desc[:120]}")
     return "\n".join(lines)
 
 

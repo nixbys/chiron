@@ -158,7 +158,7 @@ graph TD
 
 A few things the diagram compresses that are worth spelling out:
 
-- **Not every Blue server touches shared infrastructure.** `attck_server` and `compliance_server` cache free public datasets (MITRE STIX, NIST OSCAL) locally with a 7-day TTL; `risk_server`, `host_telemetry_server`, and `transform_server` run entirely in-process (pure computation or `psutil`) with no sidecar, network call, or database at all.
+- **Not every Blue server touches shared infrastructure.** `attck_server` and `compliance_server` cache free public datasets (MITRE STIX, NIST OSCAL) locally with a 7-day TTL, and `risk_server` caches CISA's Known Exploited Vulnerabilities catalog for a day; `host_telemetry_server` and `transform_server` run entirely in-process (pure computation or `psutil`) with no sidecar, network call, or database at all.
 - **`audit_server` is read-only.** The audit trail it exposes is written by `mcp_servers/common.py` itself, at the one chokepoint (`exec_in_toolchain()`) every toolchain-backed call above already passes through — no server-side code needed to change to get audit logging or rate limiting.
 - **CyberChef is a dead end by design.** It's the one sidecar no MCP server calls — a pure link target surfaced in the Security Hub's Connected Services tab for manual encode/decode/crypto work.
 - **Nothing here is a foreign key.** MCP servers never import each other or share a database connection; where they need to agree on something (an `engagement_id`, a finding's fields), it's a documented convention, not a schema constraint.
@@ -185,7 +185,7 @@ Every tool below is exposed to the chat/agent layer over stdio MCP — nothing h
 |------|-------------|
 | `shodan_host` | Open ports, banners, and CVEs from Shodan |
 | `virustotal_lookup` | Hash, URL, domain, or IP reputation check |
-| `cve_lookup` | NVD CVE search by ID or keyword |
+| `cve_lookup` | NVD CVE search by ID or keyword; marks CVEs that CISA lists as exploited |
 | `otx_indicator` | AlienVault OTX threat intel lookup |
 | `censys_host` | Open services, TLS certificates, and ASN info for a host IP from Censys |
 | `censys_search` | Search Censys hosts by Censys Search Language query |
@@ -346,7 +346,7 @@ Same shape as `attck_server` above: fetches and caches NIST's free OSCAL JSON ca
 | `risk_summary` | Full risk summary across all tracked assets |
 | `remediation_plan` | Prioritized remediation list sorted by risk score |
 
-Risk formula: `CVSS_base × criticality_multiplier × exploitability_factor`, capped at 30.0.
+Risk formula: `CVSS_base × criticality_multiplier × exploitability_factor`, capped at 30.0. The last factor is 1.3 for a CVE in CISA's [Known Exploited Vulnerabilities catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), otherwise 1. The whole catalog is downloaded once a day and matched locally, so your findings are not sent anywhere. If it can't be downloaded, the last copy is used, and the output says which one.
 
 ### `findings_server` — OpenSearch Findings Persistence
 
