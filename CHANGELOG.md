@@ -10,25 +10,32 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ## [Unreleased]
 
+---
+
+## [0.8.0] - 2026-12-26
+
+Includes the changes prepared as 0.7.1, which was never released.
+
+### Added
+- Spidergraph guide skill: asks a few threat-model questions, suggests a tier and three areas to start with, then walks through the published Playbook one area at a time (#38).
+- SPA Checkup skill, from Techlore (CC0). It is offered only when web search and fetch are on (#21).
+- `docs/vm-deployment.md`: tested steps for running the stack in its own VM.
+
 ### Changed
 - Risk scores use CISA's Known Exploited Vulnerabilities catalog. Before, any CVE scored 9.0 or higher was treated as exploited. The catalog is downloaded whole once a day and matched locally, so findings are not sent anywhere. `cve_lookup` marks listed CVEs too.
 
 ### Security
+- Off-site images no longer load on the app page. An image address injected into a model's answer could send chat contents to another server without a click. Pictures from other sites in answers, notes, email and research results are now links that name their host, and 1x1 email trackers are dropped. Research reports still show images from their sources (#30).
+- Audit log: each call's command arguments and details are encrypted at rest in `data/audit.db`, like the raw tool output. Rows written before keep working; the hash chain covers the stored values. If encryption is unavailable the two values are left out rather than stored in clear (#24).
 - Supply chain: both base images are pinned by digest, and Dependabot keeps the digests current. The Docker images and CI tools install from hashed lock files with `--require-hashes`. Trivy is downloaded at a pinned version and checked against its SHA-256. No workflow grants write access at the top level, so each job holds only the permissions it declares (#23).
 - `mcp` now requires 1.28.1 or later, which clears PYSEC-2026-1616, -1617, -1618, -3482 and -3483 (#23).
 - CI tools: pip-audit 2.10.1 (no longer crashes on an OSV record without version ranges) and zizmor 1.33.1, with the hashed lock regenerated. zizmor 1.33.1 reports no findings on the workflows.
 - `orjson` is no longer installed. Every release has an unfixed heap overflow (GHSA-x24x-6cph-g679) and three related flaws, and chromadb-client passed document text through it. `src/chroma_client.py` now gives that client Python's own `json` module, also on native installs where pip still pulls `orjson` in.
 
 ### Fixed
+- The image editor warns when the browser blocks or alters canvas reads (Tor Browser, Firefox with fingerprinting resistance, Brave), instead of giving blank or wrong results (#22).
 - OpenSearch starts with the default settings. Its demo setup rejected the default password and the container restarted forever, so findings were not saved (#45).
 - `risk_summary` and `remediation_plan` no longer fail when two findings have the same score.
-
----
-
-## [0.7.1] - 2026-12-20
-
-### Security
-- Audit log: each call's command arguments and details are encrypted at rest in `data/audit.db`, like the raw tool output. Rows written before keep working; the hash chain covers the stored values. If encryption is unavailable the two values are left out rather than stored in clear (#24).
 
 ### Removed
 - release-drafter: it kept an unused `v0.0.1` draft, because 0.x releases are pre-releases and it ignores those. `release.yml` already publishes each release from this file (#20).
