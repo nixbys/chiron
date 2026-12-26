@@ -45,12 +45,11 @@ jobs:
         with:
           # Fail the PR on any newly introduced moderate-or-worse advisory.
           fail-on-severity: moderate
-          # orjson 3.13.0 has no fixed release yet. chromadb-client requires it and
-          # Chiron's code never imports it. These are the GHSA IDs of the PYSEC
-          # entries pip-audit already ignores in ci-security.yml; review by
-          # 2027-01-31 or when orjson ships a fix, whichever comes first.
-          # pillow 13.0.0 (GHSA-rr9w-vmjp-9cg9) is ImageMath only, which Chiron never calls; same date.
-          allow-ghsas: GHSA-x24x-6cph-g679, GHSA-gxwc-9pfr-x84p, GHSA-8w9h-qcf8-jg86, GHSA-xx49-6mph-j9xm, GHSA-rr9w-vmjp-9cg9
+          # pillow 13.0.0 is ImageMath only, which Chiron never calls. Review by
+          # 2027-01-31 or when pillow ships a fix, whichever comes first.
+          # orjson is not allowed here: the lock files leave it out, so a PR that
+          # brings it back should fail.
+          allow-ghsas: GHSA-rr9w-vmjp-9cg9
 
   pip-audit:
     name: pip-audit (advisory)
@@ -91,10 +90,10 @@ jobs:
             # pysigma's own dependency chain does with it. Re-evaluate (drop
             # this ignore) once a fixed diskcache version exists upstream.
             # PYSEC-2026-4403..4406: orjson 3.13.0 (hash collisions, heap
-            # overflows, use-after-free). Pulled in by chromadb-client, which
-            # serializes stored documents with it, so it is treated as
-            # reachable. Every release since 2.0.10 is affected and none is
-            # fixed. Accepted until a fix ships or 2027-01-31; see SECURITY.md.
+            # overflows, use-after-free). chromadb-client requires it, so it shows
+            # up here, but src/chroma_client.py gives that client the standard
+            # json module instead. Every release since 2.0.10 is affected and
+            # none is fixed. Until a fix ships or 2027-01-31; see SECURITY.md.
             # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): pillow 13.0.0 ImageMath can
             # crash the process on integer division by zero. Chiron opens and
             # resizes images but never calls ImageMath; no fixed release yet.
