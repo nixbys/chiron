@@ -53,8 +53,7 @@ and passive-only use, and the docs label it that way.
 - **Cost.** The VM needs its own RAM and disk on top of the stack's (the models
   alone take several GB), CPU-only inference is slower, and GPU passthrough
   depends on the hardware and hypervisor.
-- **Docs.** The Quick Start recommends the VM and links here. Tested VM steps
-  (resources, networking, the snapshot routine, exporting reports) go in
-  `docs/vm-deployment.md` once a real VM build has been checked end to end; they
-  are not written ahead of that test.
+- **Docs.** The Quick Start recommends the VM and links here. Tested VM
+  steps (resources, networking, the snapshot routine, exporting reports) are in
+  [docs/vm-deployment.md](../vm-deployment.md).
 - **Out of scope:** shipping a ready-made VM image.
