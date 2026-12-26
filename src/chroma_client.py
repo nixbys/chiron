@@ -5,9 +5,12 @@ Singleton ChromaDB HTTP client.
 Connects to a ChromaDB instance running as a standalone service.
 """
 
+import json
 import os
 import socket
 import logging
+import sys
+import types
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +31,56 @@ def _port_open(host: str, port: int, timeout: float = None) -> bool:
         return False
 
 
+def _json_default(value):
+    """Encode numpy arrays and scalars, which orjson handles natively."""
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    raise TypeError(f"{type(value).__name__} is not JSON serializable")
+
+
+def _json_dumps(value, default=None, option=None) -> bytes:
+    return json.dumps(
+        value,
+        default=default or _json_default,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def _import_chromadb():
+    """Import chromadb with the standard json module in place of orjson.
+
+    chromadb-client sends document text, which can come from untrusted pages,
+    through orjson. Every current orjson release has an unfixed heap overflow
+    there (GHSA-x24x-6cph-g679), so the image does not install it. The stand-in
+    is only registered during the import, so nothing else in the process sees it.
+    """
+    stand_in = types.ModuleType("orjson")
+    stand_in.OPT_SERIALIZE_NUMPY = 0
+    stand_in.JSONDecodeError = json.JSONDecodeError
+    stand_in.dumps = _json_dumps
+    stand_in.loads = json.loads
+
+    original = sys.modules.get("orjson")
+    sys.modules["orjson"] = stand_in
+    try:
+        import chromadb
+        from chromadb.api import async_fastapi, base_http_client, fastapi
+    finally:
+        if original is None:
+            del sys.modules["orjson"]
+        else:
+            sys.modules["orjson"] = original
+
+    # Set it directly too: if chromadb was imported earlier, its modules hold
+    # the real orjson.
+    async_fastapi.orjson = stand_in
+    fastapi.orjson = stand_in
+    base_http_client.json = stand_in
+    return chromadb
+
+
 def get_chroma_client():
     """Get or create the singleton ChromaDB HTTP client.
 
@@ -39,7 +92,7 @@ def get_chroma_client():
         return _client
 
     try:
-        import chromadb
+        chromadb = _import_chromadb()
     except ImportError as e:
         raise RuntimeError(
             "ChromaDB integration is not installed. Install the optional "

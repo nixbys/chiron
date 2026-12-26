@@ -78,8 +78,10 @@ ARG INSTALL_OPTIONAL=false
 # the build. The locks also carry python-magic (docker/requirements-image.txt),
 # which powers MIME sniffing in src/upload_handler.py and needs libmagic1 above.
 # Regenerate after changing requirements*.txt; see CONTRIBUTING.md.
+# --no-deps: the lock is complete, and leaves out orjson on purpose (see
+# docker/requirements-overrides.txt).
 COPY requirements-lock.txt requirements-optional-lock.txt ./
-RUN pip install --no-cache-dir --require-hashes -r requirements-lock.txt \
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-lock.txt \
     && if [ "$INSTALL_OPTIONAL" = "true" ]; then pip install --no-cache-dir --require-hashes -r requirements-optional-lock.txt; fi
 
 # Pre-install the patched basicsr/gfpgan/facexlib wheels built in the
