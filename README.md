@@ -56,7 +56,7 @@ Everything runs locally. No telemetry. All tool execution stays on your own infr
 
 ## Quick Start
 
-> **Recommended: run inside a VM.** The agent reads untrusted content and drives active tools, so run the whole stack inside a dedicated virtual machine rather than on your daily-use machine, with models, `.env` and `data/` kept inside it. A plain host install is fine for development and passive-only use. Why and how: [ADR 010](docs/adr/010-vm-isolation.md).
+> **Recommended: run inside a VM.** The agent reads untrusted content and drives active tools, so run the whole stack inside a dedicated virtual machine rather than on your daily-use machine, with models, `.env` and `data/` kept inside it. A plain host install is fine for development and passive-only use. Steps: [docs/vm-deployment.md](docs/vm-deployment.md). Why: [ADR 010](docs/adr/010-vm-isolation.md).
 
 **Prerequisites:** Docker + docker compose (or Podman + podman-compose), git.
 
@@ -64,7 +64,8 @@ Everything runs locally. No telemetry. All tool execution stays on your own infr
 git clone https://github.com/nixbys/chiron.git
 cd chiron
 cp .env.example .env
-# Edit .env — add your API keys (see Configuration below), and set
+# Set EXEC_API_TOKEN and a strong OPENSEARCH_PASSWORD in .env: the toolchain and
+# OpenSearch will not start with the defaults. Add your API keys (see Configuration below), and set
 # ODYSSEUS_CONTAINER_RUNTIME=docker (the fork's own default is podman — see below)
 docker compose -f docker-compose.yml -f docker-compose.security.yml --profile sidecars up -d --build
 ```
@@ -72,10 +73,10 @@ docker compose -f docker-compose.yml -f docker-compose.security.yml --profile si
 Open `http://localhost:7000` once containers are healthy. The first admin password prints in:
 
 ```bash
-docker logs odysseus
+docker compose logs odysseus
 ```
 
-**Prefer Podman?** It's fully supported and is what this fork is actually developed and tested against day to day (daemonless, rootless by default, and this fork's own `ODYSSEUS_CONTAINER_RUNTIME` default — see [ADR 002](docs/adr/002-podman-over-docker.md)). Just swap `docker compose`/`docker logs` above for `podman-compose`/`podman logs` and leave `ODYSSEUS_CONTAINER_RUNTIME` unset.
+**Prefer Podman?** It's fully supported and is what this fork is actually developed and tested against day to day (daemonless, rootless by default, and this fork's own `ODYSSEUS_CONTAINER_RUNTIME` default — see [ADR 002](docs/adr/002-podman-over-docker.md)). Just swap `docker compose` above for `podman-compose`, read the password with `podman logs chiron_odysseus_1`, and leave `ODYSSEUS_CONTAINER_RUNTIME` unset.
 
 Native installs, GPU notes, Windows/macOS instructions, and HTTPS are covered in the upstream [setup guide](docs/setup.md).
 
