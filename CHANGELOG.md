@@ -10,6 +10,9 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ## [Unreleased]
 
+### Changed
+- Risk scores use CISA's Known Exploited Vulnerabilities catalog. Before, any CVE scored 9.0 or higher was treated as exploited. The catalog is downloaded whole once a day and matched locally, so findings are not sent anywhere. `cve_lookup` marks listed CVEs too.
+
 ### Security
 - Supply chain: both base images are pinned by digest, and Dependabot keeps the digests current. The Docker images and CI tools install from hashed lock files with `--require-hashes`. Trivy is downloaded at a pinned version and checked against its SHA-256. No workflow grants write access at the top level, so each job holds only the permissions it declares (#23).
 - `mcp` now requires 1.28.1 or later, which clears PYSEC-2026-1616, -1617, -1618, -3482 and -3483 (#23).
@@ -18,6 +21,7 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 
 ### Fixed
 - OpenSearch starts with the default settings. Its demo setup rejected the default password and the container restarted forever, so findings were not saved (#45).
+- `risk_summary` and `remediation_plan` no longer fail when two findings have the same score.
 
 ---
 

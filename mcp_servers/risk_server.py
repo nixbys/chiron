@@ -6,15 +6,22 @@ Aggregates findings from the asset inventory database, computes risk scores
 using CVSS + asset criticality weighting, and produces prioritized remediation queues.
 
 Risk score = CVSS_base * criticality_multiplier * exploitability_factor
+
+The exploitability factor applies to CVEs in CISA's Known Exploited
+Vulnerabilities (KEV) catalog. The whole catalog is downloaded and matched
+here, so no finding or CVE ID leaves the machine.
 """
 
 import asyncio
 import json
 import os
+import re
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
+import requests
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
@@ -33,8 +40,68 @@ _CRIT_MULT = {"critical": 2.0, "high": 1.5, "medium": 1.0, "low": 0.5}
 # Severity base CVSS estimates when no CVSS score is recorded
 _SEV_BASE = {"critical": 9.5, "high": 7.5, "medium": 5.0, "low": 2.5, "info": 0.5}
 
-# Known-exploited multiplier (approximate — integrate KEV for accuracy)
+# Multiplier for CVEs in CISA's KEV catalog
 _KNOWN_EXPLOITED_BONUS = 1.3
+
+_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+_KEV_FILE = _DATA_DIR / "cisa_kev.json"
+_KEV_MAX_AGE = 24 * 3600  # CISA adds entries on most working days
+_KEV_RETRY = 3600  # wait this long after a failed download
+_CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}", re.IGNORECASE)
+
+_kev: dict | None = None  # {"version": str, "checked": float, "cves": set[str]}
+_kev_next_try = 0.0
+
+
+def _load_kev() -> dict | None:
+    """Return the KEV catalog, refreshed daily. An old copy is used when the
+    download fails; None means there has never been one."""
+    global _kev, _kev_next_try
+    now = time.time()
+    if _kev is None:
+        try:
+            saved = json.loads(_KEV_FILE.read_text(encoding="utf-8"))
+            _kev = {"version": saved["version"], "checked": saved["checked"], "cves": set(saved["cves"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    if (_kev and now - _kev["checked"] < _KEV_MAX_AGE) or now < _kev_next_try:
+        return _kev
+    try:
+        resp = requests.get(_KEV_URL, timeout=20)
+        resp.raise_for_status()
+        data = resp.json()
+        cves = {v["cveID"].upper() for v in data["vulnerabilities"]}
+        if not cves:
+            raise ValueError("empty catalog")
+        fresh = {"version": str(data["catalogVersion"]), "checked": now, "cves": cves}
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+        _kev_next_try = now + _KEV_RETRY
+        return _kev
+    _kev = fresh
+    try:
+        _KEV_FILE.write_text(json.dumps({**fresh, "cves": sorted(cves)}), encoding="utf-8")
+    except OSError:
+        pass  # still usable from memory
+    return _kev
+
+
+def _is_known_exploited(cve_id: str | None) -> bool:
+    ids = {c.upper() for c in _CVE_RE.findall(cve_id or "")}
+    if not ids:
+        return False
+    kev = _load_kev()
+    return bool(kev and ids & kev["cves"])
+
+
+def _kev_note(cve_ids) -> str:
+    """Say which catalog the scores used, so a missing one is not mistaken
+    for 'nothing is exploited'."""
+    if not any(_CVE_RE.search(c or "") for c in cve_ids):
+        return ""
+    kev = _load_kev()
+    if kev is None:
+        return "\nKEV: catalog unavailable, so known exploitation is not included in these scores."
+    return f"\nKEV: checked against CISA catalog {kev['version']}."
 
 
 def _db() -> sqlite3.Connection:
@@ -47,8 +114,7 @@ def _risk_score(cvss: float | None, severity: str, asset_criticality: str, cve_i
     base = cvss if cvss and cvss > 0 else _SEV_BASE.get(severity, 5.0)
     mult = _CRIT_MULT.get(asset_criticality, 1.0)
     score = base * mult
-    # Very rough KEV proxy: CVEs with high CVSS from common families
-    if cve_id and float(base) >= 9.0:
+    if _is_known_exploited(cve_id):
         score *= _KNOWN_EXPLOITED_BONUS
     return round(min(score, 30.0), 2)  # cap at 30 for display
 
@@ -141,16 +207,17 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 score = _risk_score(r["cvss"], r["severity"], r["criticality"] or "medium", r["cve_id"])
                 scored.append((score, r))
 
-            scored.sort(reverse=True)
+            scored.sort(key=lambda item: item[0], reverse=True)
             lines = [f"Top {limit} open findings by risk score (min severity: {min_sev}):"]
             lines.append(f"\n{'Score':<8} {'Sev':<10} {'CVE':<18} {'IP':<16} {'Tool':<12} Title")
             lines.append("-" * 100)
             for score, r in scored[:limit]:
                 lines.append(
                     f"{score:<8} {r['severity']:<10} {r['cve_id'] or '':<18} "
-                    f"{r['ip'] or '':<16} {r['tool'] or '':<12} {r['title']}"
+                    f"{r['ip'] or '':<16} {r['tool'] or '':<12} "
+                    f"{'[KEV] ' if _is_known_exploited(r['cve_id']) else ''}{r['title']}"
                 )
-            result = "\n".join(lines)
+            result = "\n".join(lines) + _kev_note(r["cve_id"] for _, r in scored)
 
         elif name == "asset_risk":
             ip = arguments["ip"]
@@ -172,8 +239,11 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
             for f in top[:5]:
                 score = _risk_score(f["cvss"], f["severity"], asset["criticality"] or "medium", f["cve_id"])
-                lines.append(f"  [{score:>6}] ({f['severity']}) {f['title']}")
-            result = "\n".join(lines)
+                lines.append(
+                    f"  [{score:>6}] ({f['severity']}) "
+                    f"{'[KEV] ' if _is_known_exploited(f['cve_id']) else ''}{f['title']}"
+                )
+            result = "\n".join(lines) + _kev_note(f["cve_id"] for f in findings)
 
         elif name == "remediation_plan":
             limit = int(arguments.get("limit_per_tier", 5))
@@ -198,18 +268,19 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             lines = ["# Prioritized Remediation Plan\n"]
             labels = {"immediate": "IMMEDIATE (score ≥14)", "short_term": "SHORT-TERM (7–13)", "planned": "PLANNED (<7)"}
             for tier_key, label in labels.items():
-                items = sorted(tiers[tier_key], reverse=True)[:limit]
+                items = sorted(tiers[tier_key], key=lambda item: item[0], reverse=True)[:limit]
                 lines.append(f"## {label} — {len(tiers[tier_key])} finding(s)\n")
                 for score, r in items:
                     lines.append(f"  [{score:>6}] ID:{r['id']} ({r['severity']}) {r['title']}")
                     if r["ip"]:
                         lines.append(f"           Asset: {r['ip']}")
                     if r["cve_id"]:
-                        lines.append(f"           CVE: {r['cve_id']}")
+                        known = "  (known exploited)" if _is_known_exploited(r["cve_id"]) else ""
+                        lines.append(f"           CVE: {r['cve_id']}{known}")
                     if r["description"]:
                         lines.append(f"           {r['description'][:120]}...")
                 lines.append("")
-            result = "\n".join(lines)
+            result = "\n".join(lines) + _kev_note(r["cve_id"] for r in rows)
 
         elif name == "risk_score_finding":
             fid = arguments["finding_id"]
@@ -224,7 +295,9 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
                 f"Finding {fid}: {row['title']}\n"
                 f"Severity: {row['severity']}  CVSS: {row['cvss'] or 'N/A'}  CVE: {row['cve_id'] or 'N/A'}\n"
                 f"Asset criticality: {row['criticality'] or 'medium'}\n"
+                f"Known exploited (CISA KEV): {'yes' if _is_known_exploited(row['cve_id']) else 'not listed'}\n"
                 f"Risk score: {score}"
+                f"{_kev_note([row['cve_id']])}"
             )
 
         else:
