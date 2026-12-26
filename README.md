@@ -64,8 +64,8 @@ Everything runs locally. No telemetry. All tool execution stays on your own infr
 git clone https://github.com/nixbys/chiron.git
 cd chiron
 cp .env.example .env
-# Set EXEC_API_TOKEN and a strong OPENSEARCH_PASSWORD in .env: the toolchain and
-# OpenSearch will not start with the defaults. Add your API keys (see Configuration below), and set
+# Set EXEC_API_TOKEN in .env (openssl rand -hex 32): the toolchain will not start with
+# the default. Add your API keys (see Configuration below), and set
 # ODYSSEUS_CONTAINER_RUNTIME=docker (the fork's own default is podman — see below)
 docker compose -f docker-compose.yml -f docker-compose.security.yml --profile sidecars up -d --build
 ```

@@ -15,6 +15,9 @@ Releases in progress may be tagged `vX.Y.Z-alpha.N` / `-beta.N` / `-rc.N` before
 - `mcp` now requires 1.28.1 or later, which clears PYSEC-2026-1616, -1617, -1618, -3482 and -3483 (#23).
 - CI tools: pip-audit 2.10.1 (no longer crashes on an OSV record without version ranges) and zizmor 1.33.1, with the hashed lock regenerated. zizmor 1.33.1 reports no findings on the workflows.
 
+### Fixed
+- OpenSearch starts with the default settings. Its demo setup rejected the default password and the container restarted forever, so findings were not saved (#45).
+
 ---
 
 ## [0.7.1] - 2026-12-20
