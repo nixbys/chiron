@@ -34,9 +34,8 @@ git clone https://github.com/nixbys/chiron.git
 cd chiron
 cp .env.example .env && chmod 600 .env
 
-# Both defaults stop a service from starting, so replace them before the first run
+# The toolchain will not start with the default token, so replace it before the first run
 sed -i "s/^EXEC_API_TOKEN=.*/EXEC_API_TOKEN=$(openssl rand -hex 32)/" .env
-sed -i "s/^OPENSEARCH_PASSWORD=.*/OPENSEARCH_PASSWORD=Aa1-$(openssl rand -hex 16)/" .env
 
 podman-compose -f docker-compose.yml -f docker-compose.security.yml --profile sidecars up -d --build
 ```
