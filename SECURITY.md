@@ -38,11 +38,11 @@ Only `.env.example`, docs, source, tests, and static assets should be committed.
 ## Known Issues
 
 - **orjson 3.13.0** (PYSEC-2026-4403, -4404, -4405, -4406): hash collisions, heap
-  overflows and a use-after-free in `orjson.loads()`/`dumps()`. Chiron doesn't call
-  orjson; `chromadb-client` does when it stores documents, so these can't be ruled out
-  as unreachable. Every release from 2.0.10 on is affected, none is fixed, and the
-  maintainer hasn't responded to the disclosure. CI ignores these IDs until 2027-01-31.
-  The planned fix is Trail of Bits' patched fork, `meteorjson`, in place of orjson.
+  overflows and a use-after-free in `orjson.loads()`/`dumps()`. No release fixes them.
+  Chiron doesn't use it: the Docker image leaves it out, and `src/chroma_client.py`
+  gives `chromadb-client`, its only user, Python's own `json` module. A native install
+  still downloads orjson because `chromadb-client` requires it, so CI, which audits
+  `requirements.txt`, ignores these IDs until a fixed release or 2027-01-31.
 - **pillow 13.0.0** (CVE-2026-137940, GHSA-rr9w-vmjp-9cg9): integer division and modulo
   in `ImageMath` can crash the process. Chiron's gallery and launcher open, resize and
   rotate images but never call `ImageMath` (checked 2026-12-23), so uploaded images
