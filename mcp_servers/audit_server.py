@@ -29,7 +29,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import TextContent, Tool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from mcp_servers.common import mcp_error, _CHAIN_GENESIS, _compute_row_hash
+from mcp_servers.common import mcp_error, _CHAIN_GENESIS, _compute_row_hash, _unseal
 
 server = Server("audit")
 
@@ -172,6 +172,7 @@ def _list_scope_violations_since(after_id: int, engagement_id: str | None = None
         out = []
         for r in rows:
             d = dict(r)
+            d["args"], d["detail"] = _unseal(d["args"]), _unseal(d["detail"])
             try:
                 d["args"] = json.loads(d["args"])
             except (json.JSONDecodeError, TypeError):
@@ -229,6 +230,7 @@ def _list_invocations(
         out = []
         for r in rows:
             d = dict(r)
+            d["args"], d["detail"] = _unseal(d["args"]), _unseal(d["detail"])
             try:
                 d["args"] = json.loads(d["args"])
             except (json.JSONDecodeError, TypeError):

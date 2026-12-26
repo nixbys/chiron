@@ -1,0 +1,6 @@
+# Packages kept out of requirements-lock.txt although a dependency asks for them.
+# orjson: every release has an unfixed heap overflow (GHSA-x24x-6cph-g679).
+# chromadb-client is its only user here; src/chroma_client.py gives it the
+# standard json module instead. Remove this line, and that code, once a fixed
+# orjson is out.
+orjson ; python_version < "3"

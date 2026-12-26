@@ -64,3 +64,10 @@ async def test_call_tool_cve():
         results = await intel.call_tool("cve_lookup", {"query": "CVE-2021-44228"})
     assert results
     assert "CVE-2021-44228" in results[0].text
+
+
+def test_nvd_marks_known_exploited_cves():
+    cve = {"id": "CVE-2021-44228", "cisaExploitAdd": "2021-12-10"}
+    assert "KNOWN EXPLOITED (CISA, 2021-12-10)" in intel._nvd_format({"vulnerabilities": [{"cve": cve}]})
+    del cve["cisaExploitAdd"]
+    assert "EXPLOITED" not in intel._nvd_format({"vulnerabilities": [{"cve": cve}]})

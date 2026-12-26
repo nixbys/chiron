@@ -46,11 +46,28 @@ export function safeDisplayImageSrc(raw) {
   }
   try {
     const parsed = new URL(src, window.location.origin);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    // Same origin only: loading an off-site image leaks the request to that host (#30)
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin) {
       return parsed.href;
     }
   } catch (_) {}
   return '';
+}
+
+/** An off-site image URL as a link that names its host, or null. Nothing is fetched. */
+export function offsiteImageLink(raw) {
+  try {
+    const parsed = new URL(String(raw || '').trim(), window.location.origin);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.origin === window.location.origin) return null;
+    const a = document.createElement('a');
+    a.href = parsed.href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = `[image: ${parsed.host}]`;
+    return a;
+  } catch (_) {
+    return null;
+  }
 }
 
 function _makeActionBtn(className, title, text, handler) {
@@ -1444,7 +1461,9 @@ export function buildImageBubble(imageUrl, prompt, model, size, quality, imageId
 
   const safeImageUrl = safeDisplayImageSrc(imageUrl);
   if (!safeImageUrl) {
-    body.textContent = '[Image unavailable]';
+    const link = offsiteImageLink(imageUrl);
+    if (link) body.appendChild(link);
+    else body.textContent = '[Image unavailable]';
     wrap.appendChild(body);
     return wrap;
   }
@@ -3108,6 +3127,7 @@ const chatRenderer = {
   copyMessageText,
   safeToolScreenshotSrc,
   safeDisplayImageSrc,
+  offsiteImageLink,
   removeAskUserCards,
   renderAskUserCard,
   buildSourcesBox,

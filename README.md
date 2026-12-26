@@ -56,13 +56,16 @@ Everything runs locally. No telemetry. All tool execution stays on your own infr
 
 ## Quick Start
 
+> **Recommended: run inside a VM.** The agent reads untrusted content and drives active tools, so run the whole stack inside a dedicated virtual machine rather than on your daily-use machine, with models, `.env` and `data/` kept inside it. A plain host install is fine for development and passive-only use. Steps: [docs/vm-deployment.md](docs/vm-deployment.md). Why: [ADR 010](docs/adr/010-vm-isolation.md).
+
 **Prerequisites:** Docker + docker compose (or Podman + podman-compose), git.
 
 ```bash
 git clone https://github.com/nixbys/chiron.git
 cd chiron
 cp .env.example .env
-# Edit .env — add your API keys (see Configuration below), and set
+# Set EXEC_API_TOKEN in .env (openssl rand -hex 32): the toolchain will not start with
+# the default. Add your API keys (see Configuration below), and set
 # ODYSSEUS_CONTAINER_RUNTIME=docker (the fork's own default is podman — see below)
 docker compose -f docker-compose.yml -f docker-compose.security.yml --profile sidecars up -d --build
 ```
@@ -70,10 +73,10 @@ docker compose -f docker-compose.yml -f docker-compose.security.yml --profile si
 Open `http://localhost:7000` once containers are healthy. The first admin password prints in:
 
 ```bash
-docker logs odysseus
+docker compose logs odysseus
 ```
 
-**Prefer Podman?** It's fully supported and is what this fork is actually developed and tested against day to day (daemonless, rootless by default, and this fork's own `ODYSSEUS_CONTAINER_RUNTIME` default — see [ADR 002](docs/adr/002-podman-over-docker.md)). Just swap `docker compose`/`docker logs` above for `podman-compose`/`podman logs` and leave `ODYSSEUS_CONTAINER_RUNTIME` unset.
+**Prefer Podman?** It's fully supported and is what this fork is actually developed and tested against day to day (daemonless, rootless by default, and this fork's own `ODYSSEUS_CONTAINER_RUNTIME` default — see [ADR 002](docs/adr/002-podman-over-docker.md)). Just swap `docker compose` above for `podman-compose`, read the password with `podman logs chiron_odysseus_1`, and leave `ODYSSEUS_CONTAINER_RUNTIME` unset.
 
 Native installs, GPU notes, Windows/macOS instructions, and HTTPS are covered in the upstream [setup guide](docs/setup.md).
 
@@ -81,7 +84,7 @@ Native installs, GPU notes, Windows/macOS instructions, and HTTPS are covered in
 
 ## Architecture
 
-Chiron is the upstream Odysseus core — chat, agents, memory, research, documents — **unmodified**, with 22 security MCP servers layered on top and wired to a handful of sidecar services. Everything below the core is additive: it lives in `mcp_servers/`, `docker/toolchain/`, and `docker-compose.security.yml`, and attaches to the same container network without touching a single upstream file.
+Chiron is the upstream Odysseus core — chat, agents, memory, research, documents — with a few small fixes, mostly for security, and 22 security MCP servers layered on top and wired to a handful of sidecar services. The security tooling is additive: it lives in `mcp_servers/`, `docker/toolchain/`, and `docker-compose.security.yml`, and attaches to the same container network.
 
 The 22 servers split along the offense/defense line from [ADR 007](docs/adr/007-security-detection-lifecycle.md) — **Red** (runs tools against a target), **Blue** (persists, correlates, and watches for drift), and one **Utility** server that's neither:
 
@@ -155,7 +158,7 @@ graph TD
 
 A few things the diagram compresses that are worth spelling out:
 
-- **Not every Blue server touches shared infrastructure.** `attck_server` and `compliance_server` cache free public datasets (MITRE STIX, NIST OSCAL) locally with a 7-day TTL; `risk_server`, `host_telemetry_server`, and `transform_server` run entirely in-process (pure computation or `psutil`) with no sidecar, network call, or database at all.
+- **Not every Blue server touches shared infrastructure.** `attck_server` and `compliance_server` cache free public datasets (MITRE STIX, NIST OSCAL) locally with a 7-day TTL, and `risk_server` caches CISA's Known Exploited Vulnerabilities catalog for a day; `host_telemetry_server` and `transform_server` run entirely in-process (pure computation or `psutil`) with no sidecar, network call, or database at all.
 - **`audit_server` is read-only.** The audit trail it exposes is written by `mcp_servers/common.py` itself, at the one chokepoint (`exec_in_toolchain()`) every toolchain-backed call above already passes through — no server-side code needed to change to get audit logging or rate limiting.
 - **CyberChef is a dead end by design.** It's the one sidecar no MCP server calls — a pure link target surfaced in the Security Hub's Connected Services tab for manual encode/decode/crypto work.
 - **Nothing here is a foreign key.** MCP servers never import each other or share a database connection; where they need to agree on something (an `engagement_id`, a finding's fields), it's a documented convention, not a schema constraint.
@@ -182,7 +185,7 @@ Every tool below is exposed to the chat/agent layer over stdio MCP — nothing h
 |------|-------------|
 | `shodan_host` | Open ports, banners, and CVEs from Shodan |
 | `virustotal_lookup` | Hash, URL, domain, or IP reputation check |
-| `cve_lookup` | NVD CVE search by ID or keyword |
+| `cve_lookup` | NVD CVE search by ID or keyword; marks CVEs that CISA lists as exploited |
 | `otx_indicator` | AlienVault OTX threat intel lookup |
 | `censys_host` | Open services, TLS certificates, and ASN info for a host IP from Censys |
 | `censys_search` | Search Censys hosts by Censys Search Language query |
@@ -343,7 +346,7 @@ Same shape as `attck_server` above: fetches and caches NIST's free OSCAL JSON ca
 | `risk_summary` | Full risk summary across all tracked assets |
 | `remediation_plan` | Prioritized remediation list sorted by risk score |
 
-Risk formula: `CVSS_base × criticality_multiplier × exploitability_factor`, capped at 30.0.
+Risk formula: `CVSS_base × criticality_multiplier × exploitability_factor`, capped at 30.0. The last factor is 1.3 for a CVE in CISA's [Known Exploited Vulnerabilities catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), otherwise 1. The whole catalog is downloaded once a day and matched locally, so your findings are not sent anywhere. If it can't be downloaded, the last copy is used, and the output says which one.
 
 ### `findings_server` — OpenSearch Findings Persistence
 
@@ -432,7 +435,7 @@ Backs the `host_monitor` scheduled-task action (`src/builtin_actions.py`): on a 
 | `audit_list` | List recent toolchain invocations (what ran, against what, when, how it turned out), filterable by binary or outcome |
 | `audit_stats` | Summarize invocation counts by binary and by outcome over a trailing window (default 24h) |
 
-Findings persistence (`findings_server`) covers *results*; this covers *actions*. Every single `exec_in_toolchain()` call — the one chokepoint every red-team MCP server's tool calls pass through — is logged automatically by `mcp_servers/common.py` itself: binary, arguments, exec mode, duration, and outcome (`ok`/`error`/`timeout`/`rate_limited`). This server is the read side; nothing needs to call it to make logging happen. Same shared WAL-mode SQLite file (`$ODYSSEUS_DATA_DIR/audit.db`) also backs rate limiting — see below.
+Findings persistence (`findings_server`) covers *results*; this covers *actions*. Every single `exec_in_toolchain()` call — the one chokepoint every red-team MCP server's tool calls pass through — is logged automatically by `mcp_servers/common.py` itself: binary, arguments, exec mode, duration, and outcome (`ok`/`error`/`timeout`/`rate_limited`). Arguments and error details are encrypted at rest with the app key; binary, mode, outcome and timestamps stay readable so the trail can be filtered without it. This server is the read side; nothing needs to call it to make logging happen. Same shared WAL-mode SQLite file (`$ODYSSEUS_DATA_DIR/audit.db`) also backs rate limiting — see below.
 
 **Rate limiting**: also enforced inside `exec_in_toolchain()`, using this same audit table as its own source of truth (a true cross-process limit, since every MCP server is a separate subprocess — an in-memory counter would only ever throttle one server's own calls). `TOOLCHAIN_RATE_LIMIT` caps invocations of any one binary per `TOOLCHAIN_RATE_LIMIT_WINDOW` seconds (defaults: 20 per 60s); `TOOLCHAIN_RATE_LIMIT_<BINARY>` overrides the cap for one binary specifically, same override shape as `TOOLCHAIN_EXEC_MODE_<BINARY>`. Set `TOOLCHAIN_RATE_LIMIT_WINDOW=0` to disable entirely. A rejected call returns `[error:rate_limited]` immediately (never reaches the toolchain) and is itself logged with that outcome, so it shows up in the Audit Log tab too.
 
@@ -496,6 +499,13 @@ Pre-built agent workflows in [`skills/`](skills/):
 | Skill | Description |
 |-------|-------------|
 | [`malware_analysis/file_triage`](skills/malware_analysis/file_triage.yaml) | Static file triage: hashes, strings, YARA, exiftool |
+
+**Privacy**
+
+| Skill | Description |
+|-------|-------------|
+| [`techlore__spa-checkup`](skills/techlore__spa-checkup/SKILL.md) | Judge whether a privacy or security tool suits the user, from their SPA Quiz answers. By [Techlore](https://tools.techlore.tech/checkup/), CC0 |
+| [`nixbys__spidergraph-guide`](skills/nixbys__spidergraph-guide/SKILL.md) | Walk through the [Spidergraph](https://nixbys.github.io/spidergraph/) playbook: threat-model questions, a suggested tier and three domains, then one domain at a time. Reads the published Playbook with `web_fetch`; answers stay in the chat |
 
 **Reporting**
 
@@ -602,7 +612,7 @@ chiron/
     └── mcp_servers/             # Unit tests (all outbound HTTP/subprocess mocked)
 ```
 
-Everything under `mcp_servers/`, `skills/`, `modules/`, `docker/toolchain/`, and `docs/adr/` is specific to this fork. All other files are upstream Odysseus — kept unmodified to simplify future upstream merges.
+Everything under `mcp_servers/`, `skills/`, `modules/`, `docker/toolchain/`, and `docs/adr/` is specific to this fork. Most other files are upstream Odysseus; changes to them are kept small to simplify future upstream merges.
 
 ---
 

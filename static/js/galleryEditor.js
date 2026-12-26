@@ -17,6 +17,7 @@ import {
 } from './editor/tools/lasso-mask.js';
 import { floodFillMask as _floodFillMask } from './editor/tools/flood-fill.js';
 import { drawHistogram as _drawHistogram } from './editor/fx/histogram.js';
+import { warnIfCanvasReadbackBlocked } from './editor/canvas-readback.js';
 import {
   applyAdjustment as _applyAdjToCanvas,
   renderLayerPixelAdjustments as _renderLayerPixelAdjustmentsImpl,
@@ -4078,6 +4079,7 @@ export function openEditor(imageUrl, imageId, presetSize, displayName, draftId) 
   state.draftId = draftId || null;
   state.draftName = displayName || (presetSize ? `New ${presetSize.w}×${presetSize.h}` : 'Untitled');
   state.editorOpen = true;
+  if (uiModule) warnIfCanvasReadbackBlocked((msg, ms) => uiModule.showToast(msg, ms));
   state.layers = [];
   state.undoStack = [];
   state.redoStack = [];

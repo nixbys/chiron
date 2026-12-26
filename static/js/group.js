@@ -920,6 +920,8 @@ async function _streamToHolder(modelIdx, sessionId, msg, holderEl, abortCtrl) {
           // Generated image
           else if (json.type === 'generated_image' && json.url) {
             const safeImageUrl = chatRenderer.safeDisplayImageSrc(json.url);
+            const offsite = !safeImageUrl && chatRenderer.offsiteImageLink(json.url);
+            if (offsite) bodyEl.appendChild(offsite);
             if (safeImageUrl) {
               const img = document.createElement('img');
               img.src = safeImageUrl;

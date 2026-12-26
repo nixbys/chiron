@@ -242,6 +242,9 @@ services:
       # otherwise) for a production deployment that needs OpenSearch's own
       # auth on top of Chiron's.
       plugins.security.disabled: "${OPENSEARCH_SECURITY_DISABLED:-true}"
+      # The demo setup checks the admin password even with the plugin off, and
+      # exits on the default one. Skip it unless security is turned on.
+      DISABLE_INSTALL_DEMO_CONFIG: "${OPENSEARCH_SECURITY_DISABLED:-true}"
     volumes:
       - opensearch-data:/usr/share/opensearch/data
     restart: unless-stopped

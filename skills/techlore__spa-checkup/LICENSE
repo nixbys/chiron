@@ -1,0 +1,9 @@
+SPA Checkup by Techlore (https://tools.techlore.tech/checkup/)
+Version 1, downloaded from https://tools.techlore.tech/spa-checkup.zip
+SHA-256 of the zip: 36a4c6d8cf7d427ad004f8c66faaf77b8b4753ac8d285f6636e167d13d25be69
+
+Released under CC0 1.0 Universal (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Local change: the frontmatter adds `requires_toolsets: [web_search, web_fetch]`
+so Chiron offers the skill only when its own search and fetch tools are active.

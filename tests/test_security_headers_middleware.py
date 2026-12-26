@@ -26,6 +26,10 @@ def _build_app():
     def root():
         return {"ok": True}
 
+    @app.get("/api/research/report/{sid}")
+    def report(sid: str):
+        return {"ok": True}
+
     return app
 
 
@@ -79,8 +83,26 @@ def test_cross_origin_resource_policy_is_same_origin():
 
 def test_cross_origin_embedder_policy_is_deliberately_absent():
     """require-corp would block the CSP's own allowed cross-origin
-    resources (arbitrary https: images, the jsdelivr-hosted script) --
+    resources (the jsdelivr-hosted script, https: images on the research
+    report) --
     see core/middleware.py's own comment for why this is intentional,
     not an oversight."""
     response = _client().get("/")
     assert "cross-origin-embedder-policy" not in response.headers
+
+
+def _img_src(response):
+    csp = response.headers["content-security-policy"]
+    return next(d.strip() for d in csp.split(";") if d.strip().startswith("img-src"))
+
+
+def test_app_page_loads_no_remote_images():
+    """#30: an <img> fetch is a no-click exfiltration path for injected
+    prompts, so the app page allows only same-origin, data: and blob: images."""
+    assert _img_src(_client().get("/")) == "img-src 'self' data: blob:"
+
+
+def test_research_report_keeps_source_images():
+    """The report shows og:images picked from the source pages server-side and
+    strips Markdown images from model text, so it keeps https: images."""
+    assert "https:" in _img_src(_client().get("/api/research/report/abc"))

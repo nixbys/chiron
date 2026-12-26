@@ -995,7 +995,10 @@ function _buildJobCard(job) {
       ? `<div class="research-job-failnote">Couldn't extract anything — try rephrasing the question, or switch the search engine in Settings.</div>`
       : '';
     const thumbSource = (job.sources || []).find(s => s && (s.image || s.og_image));
-    const thumbUrl = job.thumbnail || thumbSource?.image || thumbSource?.og_image || '';
+    const rawThumb = job.thumbnail || thumbSource?.image || thumbSource?.og_image || '';
+    // Only same-origin or inline thumbnails load; a source page's og:image is off-site (#30)
+    let thumbUrl = '';
+    try { const u = new URL(rawThumb, window.location.origin); if (/^data:image\//.test(rawThumb) || u.origin === window.location.origin) thumbUrl = rawThumb; } catch (_) {}
     const thumbnail = thumbUrl
       ? `<img class="research-job-thumb" src="${_esc(thumbUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
       : '<span class="research-job-thumb research-job-thumb-empty" aria-hidden="true"></span>';
