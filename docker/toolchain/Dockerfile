@@ -3,7 +3,7 @@
 #   docker pull kalilinux/kali-rolling:latest
 #   docker inspect kalilinux/kali-rolling:latest --format '{{index .RepoDigests 0}}'
 # Then replace `latest` below with `kalilinux/kali-rolling@sha256:<digest>`.
-FROM docker.io/kalilinux/kali-rolling@sha256:cfd1eff8ffa42665ba7f0d3aa34669f9d9e76cecddc8b01ab0c1117c8f6c6a30
+FROM docker.io/kalilinux/kali-rolling@sha256:571bb05a73488fab96f19728a1d3e9e53a9e64288efcc4bd19bd0a30bdf94373
 
 ENV DEBIAN_FRONTEND=noninteractive
 
