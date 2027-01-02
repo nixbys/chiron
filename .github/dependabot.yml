@@ -47,6 +47,10 @@ updates:
       # is migrated to the 2.x API.
       - dependency-name: "mcp"
         versions: [">=2.0.0"]
+      # fastembed 0.10 and faster-whisper 1.2 need tokenizers below 1. Drop this
+      # once both allow 1.x.
+      - dependency-name: "tokenizers"
+        versions: [">=1"]
 
   # Frontend / tooling npm packages (package.json).
   - package-ecosystem: npm
