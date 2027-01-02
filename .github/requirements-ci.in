@@ -4,4 +4,4 @@ bandit[toml]
 pip-audit==2.10.1
 pyyaml
 uv
-zizmor==1.33.1
+zizmor==1.34.0
