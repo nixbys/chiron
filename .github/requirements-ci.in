@@ -3,4 +3,5 @@
 bandit[toml]
 pip-audit==2.10.1
 pyyaml
+uv
 zizmor==1.33.1
